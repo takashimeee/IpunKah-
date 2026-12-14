@@ -1,0 +1,38 @@
+.status-banner {
+  border-radius: var(--radius-md);
+  padding: 14px;
+  border: 1.5px solid var(--status-neutral-border);
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-text);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.status-banner.is-good {
+  background: var(--status-good-bg);
+  border-color: var(--status-good-border);
+  color: var(--status-good-text);
+}
+
+.status-banner.is-warn {
+  background: var(--status-warn-bg);
+  border-color: var(--status-warn-border);
+  color: var(--status-warn-text);
+}
+
+.status-banner.is-danger {
+  background: var(--status-danger-bg);
+  border-color: var(--status-danger-border);
+  color: var(--status-danger-text);
+}
+
+.status-title {
+  font-size: 0.98rem;
+  font-weight: 750;
+}
+
+.status-detail {
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
