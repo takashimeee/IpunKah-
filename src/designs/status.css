@@ -1,12 +1,62 @@
 .status-banner {
   border-radius: var(--radius-md);
-  padding: 14px;
-  border: 1.5px solid var(--status-neutral-border);
+  padding: 14px 16px;
+  border: 1px solid var(--status-neutral-border);
   background: var(--status-neutral-bg);
   color: var(--status-neutral-text);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
+}
+
+.status-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.status-pill.is-good {
+  background: var(--status-good-bg);
+  color: var(--status-good-text);
+}
+
+.status-pill.is-lime {
+  background: var(--lime);
+  color: #162609;
+}
+
+.status-pill.is-orange {
+  background: var(--orange);
+  color: #ffffff;
+}
+
+.status-pill.is-warn {
+  background: var(--status-warn-bg);
+  color: var(--status-warn-text);
+}
+
+.status-pill.is-danger {
+  background: var(--status-danger-bg);
+  color: var(--status-danger-text);
+}
+
+.status-pill.is-neutral {
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-text);
 }
 
 .status-banner.is-good {
@@ -28,11 +78,12 @@
 }
 
 .status-title {
-  font-size: 0.98rem;
-  font-weight: 750;
+  font-size: 0.94rem;
+  font-weight: 700;
 }
 
 .status-detail {
-  font-size: 0.9rem;
-  line-height: 1.45;
+  font-size: 0.86rem;
+  line-height: 1.48;
+  opacity: 0.94;
 }

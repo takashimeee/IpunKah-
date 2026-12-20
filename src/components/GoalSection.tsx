@@ -1,59 +1,79 @@
 import { useId } from 'react';
-import type { Goal } from '../lib/calc.ts';
-import { isValidLocalDateISO } from '../lib/money.ts';
+import type { CalcResult, Goal } from '../lib/calc.ts';
+import { formatCentavos, isValidLocalDateISO } from '../lib/money.ts';
+import { DEFAULT_GOAL } from '../lib/storage.ts';
+import { PlusIcon } from './Icons.tsx';
 import { PesoField } from './PesoField.tsx';
 
 type GoalSectionProps = {
   goal: Goal | null;
+  calc: CalcResult;
   onChangeGoal: (goal: Goal | null) => void;
 };
 
-const DEFAULT_GOAL: Goal = {
-  name: 'Savings Goal',
-  target: 500_000,
-  startingSaved: 0,
-  targetDate: null,
-};
-
-export function GoalSection({ goal, onChangeGoal }: GoalSectionProps) {
+export function GoalSection({ goal, calc, onChangeGoal }: GoalSectionProps) {
   const nameId = useId();
   const dateId = useId();
 
   if (goal === null) {
     return (
-      <section className="card animate-card" aria-labelledby="goal-heading">
+      <section
+        className="card animate-card animate-card-hover"
+        style={{ '--stagger': 7 } as React.CSSProperties}
+        aria-labelledby="goal-heading"
+      >
         <div className="card-header">
-          <h2 id="goal-heading" className="card-title">
-            Savings Goal
-          </h2>
+          <div className="card-header-stack">
+            <h2 id="goal-heading" className="card-title">
+              Savings Goal
+            </h2>
+            <p className="card-subtitle">Set one target to guide your hulog</p>
+          </div>
           <button
             type="button"
             className="btn btn-primary animate-interactive"
             onClick={() => onChangeGoal(DEFAULT_GOAL)}
           >
+            <PlusIcon />
             Add goal
           </button>
         </div>
         <p className="empty-note">
-          Set one goal to get a daily savings recommendation and progress tracker.
+          Set one goal to unlock your progress gauge, estimated date, and daily piggy-bank recommendation.
         </p>
       </section>
     );
   }
 
   return (
-    <section className="card animate-card" aria-labelledby="goal-heading">
+    <section
+      className="card animate-card animate-card-hover"
+      style={{ '--stagger': 7 } as React.CSSProperties}
+      aria-labelledby="goal-heading"
+    >
       <div className="card-header">
-        <h2 id="goal-heading" className="card-title">
-          Savings Goal
-        </h2>
+        <div className="card-header-stack">
+          <h2 id="goal-heading" className="card-title">
+            Savings Goal
+          </h2>
+          <p className="card-subtitle tabular-nums">
+            {formatCentavos(calc.saved)} of {formatCentavos(goal.target)} saved
+          </p>
+        </div>
         <button
           type="button"
           className="btn btn-ghost btn-sm animate-interactive"
           onClick={() => onChangeGoal(null)}
         >
-          Remove goal
+          Remove
         </button>
+      </div>
+
+      <div className="progress-track" aria-hidden="true">
+        <div
+          className="progress-fill animate-progress-fill"
+          style={{ width: `${calc.progressPct}%` }}
+        />
       </div>
 
       <div className="field-grid">

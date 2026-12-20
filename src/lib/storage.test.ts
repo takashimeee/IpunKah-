@@ -50,6 +50,8 @@ describe('storage load and save', () => {
     const sample: AppData = {
       version: 1,
       dailyMoney: 30_000,
+      commuteSpent: 4_000,
+      foodSpent: 9_000,
       dailyNeeds: 10_000,
       guiltFreePct: 25,
       goal: {
@@ -62,6 +64,29 @@ describe('storage load and save', () => {
     };
     expect(saveAppData(sample, store)).toBe(true);
     expect(loadAppData(store)).toEqual(sample);
+  });
+
+  it('defaults missing commuteSpent and foodSpent for older v1 stored records', () => {
+    const legacyStore = createMemoryStorage({
+      [STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        dailyMoney: 25_000,
+        dailyNeeds: 5_000,
+        guiltFreePct: 30,
+        goal: null,
+        log: [],
+      }),
+    });
+    expect(loadAppData(legacyStore)).toEqual({
+      version: 1,
+      dailyMoney: 25_000,
+      commuteSpent: 0,
+      foodSpent: 0,
+      dailyNeeds: 5_000,
+      guiltFreePct: 30,
+      goal: null,
+      log: [],
+    });
   });
 
   it('does not crash when storage throws', () => {

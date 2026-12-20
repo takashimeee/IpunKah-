@@ -14,6 +14,8 @@ function makeBaseData(overrides: Partial<AppData> = {}): AppData {
   return {
     version: 1,
     dailyMoney: 20_000, // ₱200.00
+    commuteSpent: 0,
+    foodSpent: 0,
     dailyNeeds: 0,
     guiltFreePct: 30,
     goal: {
@@ -171,6 +173,44 @@ describe('additional status and formula checks', () => {
       TODAY,
     );
     expect(done.progressPct).toBe(100);
+  });
+
+  it('computes Daily Money > Commute Spent > Food Spent > Daily Needs in series', () => {
+    const res = calculateAppState(
+      makeBaseData({
+        dailyMoney: 30_000, // ₱300
+        commuteSpent: 4_000, // ₱40
+        foodSpent: 10_000, // ₱100
+        dailyNeeds: 6_000, // ₱60
+        guiltFreePct: 20,
+      }),
+      TODAY,
+    );
+    expect(res.afterCommute).toBe(26_000);
+    expect(res.afterFood).toBe(16_000);
+    expect(res.totalExpenses).toBe(14_000);
+    expect(res.totalOut).toBe(20_000);
+    expect(res.available).toBe(10_000); // ₱100 left for split
+    expect(res.guiltFree).toBe(2_000); // 20% of ₱100
+    expect(res.dailySavings).toBe(8_000); // ₱80 Recommended Hulog
+    expect(res.commuteSharePct).toBe(13);
+    expect(res.foodSharePct).toBe(33);
+    expect(res.needsSharePct).toBe(20);
+    expect(res.status).toBe('on_track');
+  });
+
+  it('returns needs_exceed when commute + food + dailyNeeds exceed dailyMoney', () => {
+    const res = calculateAppState(
+      makeBaseData({
+        dailyMoney: 20_000,
+        commuteSpent: 8_000,
+        foodSpent: 9_000,
+        dailyNeeds: 5_000,
+      }),
+      TODAY,
+    );
+    expect(res.available).toBe(-2_000);
+    expect(res.status).toBe('needs_exceed');
   });
 });
 

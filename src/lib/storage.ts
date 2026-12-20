@@ -3,9 +3,18 @@ import { isValidLocalDateISO } from './money.ts';
 
 export const STORAGE_KEY = 'ipunka_peso_savings_v1';
 
+export const DEFAULT_GOAL: Goal = {
+  name: 'Savings Goal',
+  target: 500_000,
+  startingSaved: 0,
+  targetDate: null,
+};
+
 export const DEFAULT_APP_DATA: AppData = {
   version: 1,
   dailyMoney: 0,
+  commuteSpent: 0,
+  foodSpent: 0,
   dailyNeeds: 0,
   guiltFreePct: 30,
   goal: null,
@@ -64,6 +73,11 @@ export function sanitizeAppData(raw: unknown): AppData {
   if (!isNonNegativeInt(obj.dailyMoney) || !isNonNegativeInt(obj.dailyNeeds)) {
     return { ...DEFAULT_APP_DATA, log: [] };
   }
+  const commuteSpent = obj.commuteSpent === undefined ? 0 : obj.commuteSpent;
+  const foodSpent = obj.foodSpent === undefined ? 0 : obj.foodSpent;
+  if (!isNonNegativeInt(commuteSpent) || !isNonNegativeInt(foodSpent)) {
+    return { ...DEFAULT_APP_DATA, log: [] };
+  }
   if (
     typeof obj.guiltFreePct !== 'number' ||
     !Number.isInteger(obj.guiltFreePct) ||
@@ -94,6 +108,8 @@ export function sanitizeAppData(raw: unknown): AppData {
   return {
     version: 1,
     dailyMoney: obj.dailyMoney,
+    commuteSpent,
+    foodSpent,
     dailyNeeds: obj.dailyNeeds,
     guiltFreePct: obj.guiltFreePct,
     goal,

@@ -1,7 +1,20 @@
-@keyframes cardEnter {
+/* Smooth motion primitives for the Ipunka! dashboard */
+
+@keyframes cardFloatIn {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes shellFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -11,46 +24,138 @@
 
 @keyframes statusPop {
   from {
-    opacity: 0.7;
-    transform: scale(0.99);
+    opacity: 0.65;
+    transform: translateY(4px) scale(0.99);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translateY(0) scale(1);
   }
 }
 
+@keyframes panelSwap {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tooltipFloat {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.animate-shell {
+  animation: shellFadeIn 420ms var(--ease-spring) both;
+}
+
 .animate-card {
-  animation: cardEnter 240ms ease-out both;
+  animation: cardFloatIn 460ms var(--ease-spring) both;
+  animation-delay: calc(var(--stagger, 0) * 55ms);
+  transition:
+    box-shadow 260ms var(--ease-spring),
+    transform 260ms var(--ease-spring),
+    border-color 220ms var(--ease-smooth);
+}
+
+.animate-card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: #dce4de;
 }
 
 .animate-status {
-  animation: statusPop 200ms ease-out;
+  animation: statusPop 280ms var(--ease-spring);
+}
+
+.animate-panel {
+  animation: panelSwap 300ms var(--ease-spring) both;
 }
 
 .animate-progress-fill {
-  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width 520ms var(--ease-spring);
+}
+
+.animate-bar-height {
+  transition:
+    height 500ms var(--ease-spring),
+    background-color 260ms var(--ease-smooth),
+    opacity 220ms var(--ease-smooth),
+    transform 260ms var(--ease-spring);
+}
+
+.animate-seg-pill {
+  transition:
+    background-color 320ms var(--ease-smooth),
+    opacity 260ms var(--ease-smooth),
+    transform 220ms var(--ease-spring);
+}
+
+.animate-gauge-seg {
+  transition:
+    fill 380ms var(--ease-smooth),
+    opacity 320ms var(--ease-smooth);
+}
+
+.animate-tooltip {
+  animation: tooltipFloat 200ms var(--ease-spring) both;
 }
 
 .animate-interactive {
   transition:
-    background-color 150ms ease,
-    border-color 150ms ease,
-    transform 120ms ease;
+    background-color 180ms var(--ease-smooth),
+    border-color 180ms var(--ease-smooth),
+    color 180ms var(--ease-smooth),
+    box-shadow 200ms var(--ease-smooth),
+    transform 150ms var(--ease-spring);
 }
 
 .animate-interactive:active {
-  transform: scale(0.98);
+  transform: scale(0.965);
+}
+
+.animate-row {
+  transition:
+    background-color 180ms var(--ease-smooth),
+    transform 200ms var(--ease-spring);
+}
+
+.animate-row:hover {
+  background-color: var(--bg-subtle);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-shell,
   .animate-card,
-  .animate-status {
+  .animate-status,
+  .animate-panel,
+  .animate-tooltip {
     animation: none;
   }
 
+  .animate-card,
+  .animate-card-hover:hover,
   .animate-progress-fill,
-  .animate-interactive {
+  .animate-bar-height,
+  .animate-seg-pill,
+  .animate-gauge-seg,
+  .animate-interactive,
+  .animate-row {
     transition: none;
+    transform: none;
   }
 }

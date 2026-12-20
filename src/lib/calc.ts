@@ -15,6 +15,8 @@ export type LogEntry = {
 export type AppData = {
   version: 1;
   dailyMoney: number; // centavos
+  commuteSpent: number; // centavos, default 0
+  foodSpent: number; // centavos, default 0
   dailyNeeds: number; // centavos, default 0
   guiltFreePct: number; // whole number 0-100, default 30
   goal: Goal | null;
@@ -32,9 +34,22 @@ export type AppStatus =
   | 'on_track';
 
 export type CalcResult = {
+  dailyMoney: number;
+  commuteSpent: number;
+  foodSpent: number;
+  dailyNeeds: number;
+  afterCommute: number;
+  afterFood: number;
+  totalExpenses: number; // commuteSpent + foodSpent
+  totalOut: number; // commuteSpent + foodSpent + dailyNeeds
   available: number;
   guiltFree: number;
-  dailySavings: number;
+  dailySavings: number; // Recommended Hulog
+  commuteSharePct: number;
+  foodSharePct: number;
+  needsSharePct: number;
+  guiltFreeSharePct: number;
+  hulogSharePct: number;
   logTotal: number;
   saved: number;
   remaining: number;
@@ -48,14 +63,30 @@ export type CalcResult = {
   status: AppStatus;
 };
 
+function sharePct(part: number, whole: number): number {
+  if (whole <= 0 || part <= 0) return 0;
+  return Math.min(100, Math.round((part / whole) * 100));
+}
+
 /**
- * Pure calculation engine for daily split, goal progress, and recommendation status.
+ * Pure calculation engine for the Daily Money > Commute Spent > Food Spent > Daily Needs
+ * series, recommended hulog, goal progress, and recommendation status.
  */
 export function calculateAppState(data: AppData, todayIso: string): CalcResult {
-  const available = data.dailyMoney - data.dailyNeeds;
+  const afterCommute = data.dailyMoney - data.commuteSpent;
+  const afterFood = afterCommute - data.foodSpent;
+  const totalExpenses = data.commuteSpent + data.foodSpent;
+  const totalOut = totalExpenses + data.dailyNeeds;
+  const available = afterFood - data.dailyNeeds;
   const guiltFree =
     available > 0 ? Math.floor((available * data.guiltFreePct) / 100) : 0;
   const dailySavings = available - guiltFree;
+
+  const commuteSharePct = sharePct(data.commuteSpent, data.dailyMoney);
+  const foodSharePct = sharePct(data.foodSpent, data.dailyMoney);
+  const needsSharePct = sharePct(data.dailyNeeds, data.dailyMoney);
+  const guiltFreeSharePct = sharePct(guiltFree, data.dailyMoney);
+  const hulogSharePct = sharePct(dailySavings, data.dailyMoney);
 
   const logTotal = data.log.reduce((sum, entry) => sum + entry.amount, 0);
   const goal = data.goal;
@@ -101,7 +132,7 @@ export function calculateAppState(data: AppData, todayIso: string): CalcResult {
 
   const status = determineStatus({
     dailyMoney: data.dailyMoney,
-    dailyNeeds: data.dailyNeeds,
+    totalOut,
     available,
     dailySavings,
     goal,
@@ -111,9 +142,22 @@ export function calculateAppState(data: AppData, todayIso: string): CalcResult {
   });
 
   return {
+    dailyMoney: data.dailyMoney,
+    commuteSpent: data.commuteSpent,
+    foodSpent: data.foodSpent,
+    dailyNeeds: data.dailyNeeds,
+    afterCommute,
+    afterFood,
+    totalExpenses,
+    totalOut,
     available,
     guiltFree,
     dailySavings,
+    commuteSharePct,
+    foodSharePct,
+    needsSharePct,
+    guiltFreeSharePct,
+    hulogSharePct,
     logTotal,
     saved,
     remaining,
@@ -130,7 +174,7 @@ export function calculateAppState(data: AppData, todayIso: string): CalcResult {
 
 function determineStatus(params: {
   dailyMoney: number;
-  dailyNeeds: number;
+  totalOut: number;
   available: number;
   dailySavings: number;
   goal: Goal | null;
@@ -140,7 +184,7 @@ function determineStatus(params: {
 }): AppStatus {
   const {
     dailyMoney,
-    dailyNeeds,
+    totalOut,
     available,
     dailySavings,
     goal,
@@ -149,7 +193,7 @@ function determineStatus(params: {
     required,
   } = params;
 
-  if (dailyNeeds > dailyMoney) {
+  if (totalOut > dailyMoney) {
     return 'needs_exceed';
   }
   if (goal === null) {
