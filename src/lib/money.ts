@@ -23,7 +23,7 @@ export function parsePesosToCentavos(raw: string): ParseMoneyResult {
     if (dotParts.length === 2 && /^\d+$/.test(dotParts[0]) && /^\d{3,}$/.test(dotParts[1])) {
       return { ok: false, error: 'Use at most 2 decimal places.' };
     }
-    return { ok: false, error: 'Enter a valid non-negative number (e.g. 200 or 166.67).' };
+    return { ok: false, error: 'Enter a valid non-negative number (e.g. 150 or 166.67).' };
   }
 
   const [whole, frac = ''] = trimmed.split('.');

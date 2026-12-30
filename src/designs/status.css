@@ -1,12 +1,12 @@
 .status-banner {
   border-radius: var(--radius-md);
-  padding: 14px 16px;
+  padding: 13px 15px;
   border: 1px solid var(--status-neutral-border);
   background: var(--status-neutral-bg);
   color: var(--status-neutral-text);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .status-banner-head {
@@ -21,12 +21,13 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 10px;
+  padding: 4px 10px;
   border-radius: var(--radius-pill);
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.01em;
   white-space: nowrap;
+  line-height: 1.2;
 }
 
 .status-pill.is-good {
@@ -36,12 +37,12 @@
 
 .status-pill.is-lime {
   background: var(--lime);
-  color: #162609;
+  color: var(--lime-ink);
 }
 
 .status-pill.is-orange {
   background: var(--orange);
-  color: #ffffff;
+  color: var(--orange-ink);
 }
 
 .status-pill.is-warn {
@@ -85,5 +86,5 @@
 .status-detail {
   font-size: 0.86rem;
   line-height: 1.48;
-  opacity: 0.94;
+  opacity: 0.95;
 }

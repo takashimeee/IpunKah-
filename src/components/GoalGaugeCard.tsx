@@ -1,4 +1,4 @@
-import type { CalcResult, Goal } from '../lib/calc.ts';
+import { GOAL_STATUS, type CalcResult, type Goal } from '../lib/calc.ts';
 import { formatCentavos } from '../lib/money.ts';
 import { PlusIcon } from './Icons.tsx';
 
@@ -18,7 +18,25 @@ function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
   };
 }
 
+function getGoalPillLabel(calc: CalcResult, goal: Goal, pct: number): string {
+  if (
+    goal.status === GOAL_STATUS.COMPLETED ||
+    (goal.target > 0 && calc.remaining === 0)
+  ) {
+    return 'Done';
+  }
+  if (goal.status === GOAL_STATUS.ON_HOLD) return 'On hold';
+  if (goal.targetDate !== null && calc.daysLeft !== null) {
+    return calc.daysLeft <= 0 ? 'Past due' : `${calc.daysLeft}d to date`;
+  }
+  if (calc.daysNeeded !== null) {
+    return `~${calc.daysNeeded}d est`;
+  }
+  return goal.target > 0 ? `${pct}%` : 'Active';
+}
+
 export function GoalGaugeCard({ calc, goal, onQuickAddGoal }: GoalGaugeCardProps) {
+  const hasTarget = goal !== null && goal.target > 0;
   const pct = goal ? calc.progressPct : 0;
   const filledCount = goal ? Math.round((pct / 100) * SEGMENT_COUNT) : 0;
 
@@ -36,8 +54,7 @@ export function GoalGaugeCard({ calc, goal, onQuickAddGoal }: GoalGaugeCardProps
 
   return (
     <section
-      className="card animate-card animate-card-hover"
-      style={{ '--stagger': 4 } as React.CSSProperties}
+      className="card animate-card"
       aria-labelledby="gauge-heading"
     >
       <div className="card-header">
@@ -59,8 +76,20 @@ export function GoalGaugeCard({ calc, goal, onQuickAddGoal }: GoalGaugeCardProps
             Add
           </button>
         ) : (
-          <span className="status-pill is-lime tabular-nums">
-            {calc.daysNeeded !== null ? `${calc.daysNeeded}d left` : `${pct}%`}
+          <span
+            className={`status-pill tabular-nums ${
+              goal.status === GOAL_STATUS.ON_HOLD
+                ? 'is-warn'
+                : goal.targetDate !== null &&
+                    calc.daysLeft !== null &&
+                    calc.daysLeft <= 0 &&
+                    goal.status !== GOAL_STATUS.COMPLETED &&
+                    calc.remaining > 0
+                  ? 'is-warn'
+                  : 'is-lime'
+            }`}
+          >
+            {getGoalPillLabel(calc, goal, pct)}
           </span>
         )}
       </div>
@@ -93,14 +122,16 @@ export function GoalGaugeCard({ calc, goal, onQuickAddGoal }: GoalGaugeCardProps
 
             const isFilled = i < filledCount;
             const intensity = filledCount > 1 ? i / (filledCount - 1) : 1;
-            const opacity = isFilled ? 0.58 + intensity * 0.42 : 0.28 + (i / SEGMENT_COUNT) * 0.14;
+            const opacity = isFilled
+              ? 0.62 + intensity * 0.38
+              : 0.34 + (i / SEGMENT_COUNT) * 0.16;
 
             return (
               <path
                 key={i}
                 d={path}
                 className="animate-gauge-seg"
-                fill={isFilled ? '#9ce94c' : '#d5e9c2'}
+                fill={isFilled ? '#a3e635' : '#263329'}
                 opacity={opacity}
               />
             );
@@ -112,20 +143,25 @@ export function GoalGaugeCard({ calc, goal, onQuickAddGoal }: GoalGaugeCardProps
               cy={markerPos.y}
               r="5.5"
               fill="#f47c2b"
-              stroke="#ffffff"
+              stroke="#121714"
               strokeWidth="2.5"
             />
           ) : null}
         </svg>
 
         <div className="gauge-center">
-          <strong className="gauge-pct tabular-nums">{pct}%</strong>
+          <strong className="gauge-pct tabular-nums">
+            {hasTarget || goal?.status === GOAL_STATUS.COMPLETED ? `${pct}%` : '—'}
+          </strong>
           <span className="gauge-caption">
             {goal
-              ? calc.remaining === 0
-                ? 'Goal Reached!'
-                : 'Savings Progress'
-              : 'Add a goal to track'}
+              ? goal.status === GOAL_STATUS.COMPLETED ||
+                (hasTarget && calc.remaining === 0)
+                ? 'Completed!'
+                : hasTarget
+                  ? 'Saved'
+                  : goal.targetDate ?? 'No target amount'
+              : 'Add a goal'}
           </span>
         </div>
       </div>
@@ -145,7 +181,7 @@ export function GoalGaugeCard({ calc, goal, onQuickAddGoal }: GoalGaugeCardProps
           <span className="gauge-tile-label">Remaining</span>
           <div className="gauge-tile-bottom">
             <strong className="gauge-tile-val tabular-nums">
-              {formatCentavos(goal ? calc.remaining : 0)}
+              {formatCentavos(hasTarget ? calc.remaining : 0)}
             </strong>
             <span className="status-pill is-orange">Left</span>
           </div>

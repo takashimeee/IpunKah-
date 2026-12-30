@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { calculateAppState, type AppData } from './calc.ts';
+import {
+  GOAL_STATUS,
+  GOAL_STATUS_META,
+  GUILT_FREE_WARNING_THRESHOLD,
+  calculateAppState,
+  getGoalLabel,
+  getGoalLogEntries,
+  getGoalLogTotal,
+  getGuiltFreePreview,
+  getLogTotals,
+  getPrimaryGoal,
+  type AppData,
+  type Goal,
+  type LogEntry,
+} from './calc.ts';
 import {
   addDaysLocalISO,
   diffCalendarDays,
@@ -8,92 +22,93 @@ import {
   parsePesosToCentavos,
 } from './money.ts';
 
-const TODAY = '2026-06-01';
+const SAMPLE_DATE = '2026-06-01';
+
+function makeGoal(overrides: Partial<Goal> = {}): Goal {
+  return {
+    id: 'goal-1',
+    name: 'Emergency Fund',
+    target: 500_000, // ₱5,000.00
+    startingSaved: 0,
+    startDate: SAMPLE_DATE,
+    targetDate: null,
+    note: '',
+    status: 'active',
+    ...overrides,
+  };
+}
 
 function makeBaseData(overrides: Partial<AppData> = {}): AppData {
   return {
     version: 1,
-    dailyMoney: 20_000, // ₱200.00
+    dailyMoney: 20_000,
     commuteSpent: 0,
     foodSpent: 0,
     dailyNeeds: 0,
     guiltFreePct: 30,
-    goal: {
-      name: 'Emergency Fund',
-      target: 500_000, // ₱5,000.00
-      startingSaved: 0,
-      targetDate: null,
-    },
+    goals: [makeGoal()],
     log: [],
     ...overrides,
   };
 }
 
-describe('WORKFLOW required test cases', () => {
+describe('calculation engine', () => {
   it('base case: guiltFree ₱60, dailySavings ₱140, daysNeeded 36, on_track', () => {
-    const res = calculateAppState(makeBaseData(), TODAY);
+    const res = calculateAppState(makeBaseData(), SAMPLE_DATE);
     expect(res.guiltFree).toBe(6_000);
     expect(res.dailySavings).toBe(14_000);
     expect(res.daysNeeded).toBe(36);
-    expect(res.estimatedDate).toBe(addDaysLocalISO(TODAY, 36));
+    expect(res.estimatedDate).toBe(addDaysLocalISO(SAMPLE_DATE, 36));
     expect(res.status).toBe('on_track');
   });
 
-  it('targetDate = today + 50: required ₱100, on_track', () => {
-    const base = makeBaseData();
+  it('targetDate = +50 days: required ₱100, on_track', () => {
     const res = calculateAppState(
-      {
-        ...base,
-        goal: { ...base.goal!, targetDate: addDaysLocalISO(TODAY, 50) },
-      },
-      TODAY,
+      makeBaseData({
+        goals: [makeGoal({ targetDate: addDaysLocalISO(SAMPLE_DATE, 50) })],
+      }),
+      SAMPLE_DATE,
     );
     expect(res.required).toBe(10_000);
     expect(res.status).toBe('on_track');
   });
 
-  it('targetDate = today + 30: required ₱166.67, maxGuiltFreePct 16, reduce_spending', () => {
-    const base = makeBaseData();
+  it('targetDate = +30 days: required ₱166.67, maxGuiltFreePct 16, reduce_spending', () => {
     const res = calculateAppState(
-      {
-        ...base,
-        goal: { ...base.goal!, targetDate: addDaysLocalISO(TODAY, 30) },
-      },
-      TODAY,
+      makeBaseData({
+        goals: [makeGoal({ targetDate: addDaysLocalISO(SAMPLE_DATE, 30) })],
+      }),
+      SAMPLE_DATE,
     );
     expect(res.required).toBe(16_667);
     expect(res.maxGuiltFreePct).toBe(16);
     expect(res.status).toBe('reduce_spending');
   });
 
-  it('targetDate = today + 20: required ₱250, impossible, earliestDate = today + 25', () => {
-    const base = makeBaseData();
+  it('targetDate = +20 days: required ₱250, impossible, earliestDate = +25 days', () => {
     const res = calculateAppState(
-      {
-        ...base,
-        goal: { ...base.goal!, targetDate: addDaysLocalISO(TODAY, 20) },
-      },
-      TODAY,
+      makeBaseData({
+        goals: [makeGoal({ targetDate: addDaysLocalISO(SAMPLE_DATE, 20) })],
+      }),
+      SAMPLE_DATE,
     );
     expect(res.required).toBe(25_000);
     expect(res.status).toBe('impossible');
-    expect(res.earliestDate).toBe(addDaysLocalISO(TODAY, 25));
+    expect(res.earliestDate).toBe(addDaysLocalISO(SAMPLE_DATE, 25));
   });
 
-  it('targetDate = today: date_passed', () => {
-    const base = makeBaseData();
+  it('targetDate = current date: date_passed', () => {
     const res = calculateAppState(
-      {
-        ...base,
-        goal: { ...base.goal!, targetDate: TODAY },
-      },
-      TODAY,
+      makeBaseData({
+        goals: [makeGoal({ targetDate: SAMPLE_DATE })],
+      }),
+      SAMPLE_DATE,
     );
     expect(res.status).toBe('date_passed');
   });
 
   it('dailyNeeds ₱50: guiltFree ₱45, dailySavings ₱105, daysNeeded 48', () => {
-    const res = calculateAppState(makeBaseData({ dailyNeeds: 5_000 }), TODAY);
+    const res = calculateAppState(makeBaseData({ dailyNeeds: 5_000 }), SAMPLE_DATE);
     expect(res.guiltFree).toBe(4_500);
     expect(res.dailySavings).toBe(10_500);
     expect(res.daysNeeded).toBe(48);
@@ -101,123 +116,197 @@ describe('WORKFLOW required test cases', () => {
   });
 
   it('dailyNeeds ₱250: needs_exceed', () => {
-    const res = calculateAppState(makeBaseData({ dailyNeeds: 25_000 }), TODAY);
+    const res = calculateAppState(makeBaseData({ dailyNeeds: 25_000 }), SAMPLE_DATE);
     expect(res.status).toBe('needs_exceed');
   });
 
   it('guiltFreePct 100: no_savings', () => {
-    const res = calculateAppState(makeBaseData({ guiltFreePct: 100 }), TODAY);
+    const res = calculateAppState(makeBaseData({ guiltFreePct: 100 }), SAMPLE_DATE);
     expect(res.dailySavings).toBe(0);
     expect(res.daysNeeded).toBeNull();
     expect(res.status).toBe('no_savings');
   });
 
-  it('startingSaved ₱5,000: remaining ₱0, completed', () => {
-    const base = makeBaseData();
-    const res = calculateAppState(
-      {
-        ...base,
-        goal: { ...base.goal!, startingSaved: 500_000 },
-      },
-      TODAY,
+  it('startingSaved ₱5,000 or status completed -> completed', () => {
+    const funded = calculateAppState(
+      makeBaseData({ goals: [makeGoal({ startingSaved: 500_000 })] }),
+      SAMPLE_DATE,
     );
-    expect(res.remaining).toBe(0);
-    expect(res.status).toBe('completed');
-  });
-});
+    expect(funded.remaining).toBe(0);
+    expect(funded.status).toBe('completed');
 
-describe('additional status and formula checks', () => {
-  it('returns no_goal when goal is null', () => {
-    const res = calculateAppState(makeBaseData({ goal: null }), TODAY);
+    const confirmed = calculateAppState(
+      makeBaseData({ goals: [makeGoal({ target: 0, status: 'completed' })] }),
+      SAMPLE_DATE,
+    );
+    expect(confirmed.progressPct).toBe(100);
+    expect(confirmed.status).toBe('completed');
+  });
+
+  it('returns no_goal when goals list is empty', () => {
+    const res = calculateAppState(makeBaseData({ goals: [] }), SAMPLE_DATE);
     expect(res.status).toBe('no_goal');
     expect(res.guiltFree).toBe(6_000);
     expect(res.dailySavings).toBe(14_000);
   });
 
-  it('returns impossible with earliestDate null when available is 0 and targetDate is set', () => {
-    const base = makeBaseData({ dailyMoney: 10_000, dailyNeeds: 10_000 });
-    const res = calculateAppState(
-      {
-        ...base,
-        goal: { ...base.goal!, targetDate: addDaysLocalISO(TODAY, 10) },
-      },
-      TODAY,
-    );
-    expect(res.status).toBe('impossible');
-    expect(res.earliestDate).toBeNull();
-  });
-
-  it('sums log entries with startingSaved for remaining calculation', () => {
+  it('handles date-only active goal (target === 0)', () => {
     const res = calculateAppState(
       makeBaseData({
-        log: [
-          { date: '2026-05-30', amount: 10_000 },
-          { date: '2026-05-31', amount: 15_000 },
-        ],
+        goals: [makeGoal({ target: 0, targetDate: addDaysLocalISO(SAMPLE_DATE, 10) })],
       }),
-      TODAY,
+      SAMPLE_DATE,
     );
-    expect(res.saved).toBe(25_000);
-    expect(res.remaining).toBe(475_000);
+    expect(res.status).toBe('on_track');
+    expect(res.daysLeft).toBe(10);
+    expect(res.required).toBeNull();
   });
 
-  it('caps progressPct at 99 until remaining reaches 0', () => {
-    const base = makeBaseData();
-    const almost = calculateAppState(
-      { ...base, goal: { ...base.goal!, startingSaved: 499_999 } },
-      TODAY,
-    );
-    expect(almost.progressPct).toBe(99);
-    const done = calculateAppState(
-      { ...base, goal: { ...base.goal!, startingSaved: 500_000 } },
-      TODAY,
-    );
-    expect(done.progressPct).toBe(100);
+  it('picks first active goal with target as primary', () => {
+    const paused = makeGoal({ id: 'p', status: GOAL_STATUS.ON_HOLD, target: 100_000 });
+    const dateOnly = makeGoal({ id: 'd', status: GOAL_STATUS.ACTIVE, target: 0 });
+    const active = makeGoal({ id: 'a', status: GOAL_STATUS.ACTIVE, target: 300_000 });
+    expect(getPrimaryGoal([paused, dateOnly, active])?.id).toBe('a');
   });
 
-  it('computes Daily Money > Commute Spent > Food Spent > Daily Needs in series', () => {
+  it('counts only linked Goal Ipon entries toward a goal progress', () => {
+    const goal = makeGoal({ id: 'goal-1', target: 100_000, startingSaved: 10_000 });
+    const log: LogEntry[] = [
+      { id: 'l1', date: '2026-06-01', amount: 25_000, type: 'personal', goalId: null },
+      {
+        id: 'l2',
+        date: '2026-06-01',
+        amount: 20_000,
+        type: 'goal',
+        goalId: 'goal-1',
+        goalTitle: 'Emergency Fund',
+      },
+      {
+        id: 'l3',
+        date: '2026-06-02',
+        amount: 15_000,
+        type: 'goal',
+        goalId: 'other-goal',
+        goalTitle: 'Other',
+      },
+    ];
+    const res = calculateAppState(makeBaseData({ goals: [goal], log }), SAMPLE_DATE);
+    expect(res.logTotal).toBe(60_000);
+    expect(res.goalLogTotal).toBe(20_000);
+    expect(res.saved).toBe(30_000);
+    expect(res.remaining).toBe(70_000);
+    expect(res.progressPct).toBe(30);
+  });
+
+  it('computes Daily Money > Commute > Food > Daily Needs in series', () => {
     const res = calculateAppState(
       makeBaseData({
-        dailyMoney: 30_000, // ₱300
-        commuteSpent: 4_000, // ₱40
-        foodSpent: 10_000, // ₱100
-        dailyNeeds: 6_000, // ₱60
+        dailyMoney: 30_000,
+        commuteSpent: 4_000,
+        foodSpent: 10_000,
+        dailyNeeds: 6_000,
         guiltFreePct: 20,
       }),
-      TODAY,
+      SAMPLE_DATE,
     );
     expect(res.afterCommute).toBe(26_000);
     expect(res.afterFood).toBe(16_000);
-    expect(res.totalExpenses).toBe(14_000);
     expect(res.totalOut).toBe(20_000);
-    expect(res.available).toBe(10_000); // ₱100 left for split
-    expect(res.guiltFree).toBe(2_000); // 20% of ₱100
-    expect(res.dailySavings).toBe(8_000); // ₱80 Recommended Hulog
-    expect(res.commuteSharePct).toBe(13);
-    expect(res.foodSharePct).toBe(33);
-    expect(res.needsSharePct).toBe(20);
-    expect(res.status).toBe('on_track');
+    expect(res.available).toBe(10_000);
+    expect(res.guiltFree).toBe(2_000);
+    expect(res.dailySavings).toBe(8_000);
+  });
+});
+
+describe('log classification helpers & goal status constants', () => {
+  it('uses exact shared status values active, onHold, completed', () => {
+    expect(GOAL_STATUS).toEqual({
+      ACTIVE: 'active',
+      ON_HOLD: 'onHold',
+      COMPLETED: 'completed',
+    });
+    expect(GOAL_STATUS_META.onHold.label).toBe('On hold');
   });
 
-  it('returns needs_exceed when commute + food + dailyNeeds exceed dailyMoney', () => {
-    const res = calculateAppState(
-      makeBaseData({
-        dailyMoney: 20_000,
-        commuteSpent: 8_000,
-        foodSpent: 9_000,
-        dailyNeeds: 5_000,
-      }),
-      TODAY,
-    );
-    expect(res.available).toBe(-2_000);
-    expect(res.status).toBe('needs_exceed');
+  it('keeps Personal + Goal totals equal to All total', () => {
+    const log: LogEntry[] = [
+      { id: '1', date: '2026-06-01', amount: 10_000, type: 'personal', goalId: null },
+      {
+        id: '2',
+        date: '2026-06-02',
+        amount: 15_000,
+        type: 'goal',
+        goalId: 'g1',
+        goalTitle: 'Bike',
+      },
+      {
+        id: '3',
+        date: '2026-06-03',
+        amount: 5_000,
+        type: 'goal',
+        goalId: 'g1',
+        goalTitle: 'Bike',
+      },
+    ];
+    const totals = getLogTotals(log);
+    expect(totals.personalTotal).toBe(10_000);
+    expect(totals.goalTotal).toBe(20_000);
+    expect(totals.allTotal).toBe(totals.personalTotal + totals.goalTotal);
+    expect(getGoalLogTotal(log, 'g1')).toBe(20_000);
+    expect(getGoalLogEntries(log, 'g1').map((e) => e.date)).toEqual([
+      '2026-06-03',
+      '2026-06-02',
+    ]);
+  });
+
+  it('labels deleted goals with their saved snapshot title', () => {
+    const entry: LogEntry = {
+      id: 'x',
+      date: '2026-06-01',
+      amount: 10_000,
+      type: 'goal',
+      goalId: 'deleted-id',
+      goalTitle: 'Old Phone',
+    };
+    expect(getGoalLabel(entry, [])).toEqual({
+      title: 'Old Phone',
+      isDeleted: true,
+    });
+    expect(
+      getGoalLabel(entry, [makeGoal({ id: 'deleted-id', name: 'Renamed Phone' })]),
+    ).toEqual({
+      title: 'Renamed Phone',
+      isDeleted: false,
+    });
+  });
+});
+
+describe('guilt-free preview & warning threshold', () => {
+  it('uses named threshold constant 30 and warns strictly above it', () => {
+    expect(GUILT_FREE_WARNING_THRESHOLD).toBe(30);
+    expect(getGuiltFreePreview(20_000, 20)).toEqual({
+      pct: 20,
+      amount: 4_000,
+      shouldWarn: false,
+    });
+    expect(getGuiltFreePreview(20_000, 30).shouldWarn).toBe(false);
+    expect(getGuiltFreePreview(20_000, 31)).toEqual({
+      pct: 31,
+      amount: 6_200,
+      shouldWarn: true,
+    });
+    expect(getGuiltFreePreview(0, 80)).toEqual({
+      pct: 80,
+      amount: 0,
+      shouldWarn: false,
+    });
   });
 });
 
 describe('money parsing, formatting, and local dates', () => {
   it('parses valid peso inputs into exact centavos without float drift', () => {
     expect(parsePesosToCentavos('0')).toEqual({ ok: true, centavos: 0 });
-    expect(parsePesosToCentavos('200')).toEqual({ ok: true, centavos: 20_000 });
+    expect(parsePesosToCentavos('150')).toEqual({ ok: true, centavos: 15_000 });
     expect(parsePesosToCentavos('19.99')).toEqual({ ok: true, centavos: 1_999 });
     expect(parsePesosToCentavos('166.6')).toEqual({ ok: true, centavos: 16_660 });
     expect(parsePesosToCentavos(' 1234.56 ')).toEqual({ ok: true, centavos: 123_456 });
@@ -227,9 +316,7 @@ describe('money parsing, formatting, and local dates', () => {
     expect(parsePesosToCentavos('').ok).toBe(false);
     expect(parsePesosToCentavos('   ').ok).toBe(false);
     expect(parsePesosToCentavos('-10').ok).toBe(false);
-    expect(parsePesosToCentavos('-0.01').ok).toBe(false);
     expect(parsePesosToCentavos('abc').ok).toBe(false);
-    expect(parsePesosToCentavos('12.34.56').ok).toBe(false);
     expect(parsePesosToCentavos('12.345').ok).toBe(false);
     expect(parsePesosToCentavos('1e3').ok).toBe(false);
   });

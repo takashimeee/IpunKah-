@@ -1,15 +1,67 @@
 import { addDaysLocalISO, diffCalendarDays } from './money.ts';
 
+/**
+ * [ASSUMPTION] Single named constant for the guilt-free warning threshold (% of daily money).
+ */
+export const GUILT_FREE_WARNING_THRESHOLD = 30;
+
+export const GOAL_STATUS = {
+  ACTIVE: 'active',
+  ON_HOLD: 'onHold',
+  COMPLETED: 'completed',
+} as const;
+
+export type GoalStatus = (typeof GOAL_STATUS)[keyof typeof GOAL_STATUS];
+
+export const GOAL_STATUS_META: Record<
+  GoalStatus,
+  { label: string; pillClass: string }
+> = {
+  [GOAL_STATUS.ACTIVE]: { label: 'Active', pillClass: 'is-lime' },
+  [GOAL_STATUS.ON_HOLD]: { label: 'On hold', pillClass: 'is-warn' },
+  [GOAL_STATUS.COMPLETED]: { label: 'Completed', pillClass: 'is-good' },
+};
+
+export const VALID_GOAL_STATUSES: ReadonlySet<string> = new Set(
+  Object.values(GOAL_STATUS),
+);
+
+export function normalizeGoalStatus(value: unknown): GoalStatus | null {
+  if (typeof value !== 'string') return null;
+  if (value === 'on_hold') return GOAL_STATUS.ON_HOLD;
+  if (VALID_GOAL_STATUSES.has(value)) return value as GoalStatus;
+  return null;
+}
+
+export type LogEntryType = 'personal' | 'goal';
+
 export type Goal = {
-  name: string;
-  target: number; // centavos, greater than 0
+  id: string;
+  name: string; // Title (editable)
+  target: number; // centavos (>= 0; 0 means date/note-only goal without peso target)
   startingSaved: number; // centavos, default 0
+  startDate: string; // YYYY-MM-DD
   targetDate: string | null; // YYYY-MM-DD
+  note: string; // free text note
+  status: GoalStatus;
 };
 
 export type LogEntry = {
+  id?: string; // unique ID allowing multiple entries per day
   date: string; // YYYY-MM-DD
-  amount: number; // centavos
+  amount: number; // centavos (total saved)
+  type: LogEntryType;
+  goalId: string | null; // required when type === 'goal', null when 'personal'
+  goalTitle?: string | null; // snapshot saved on goal entries
+  dailyMoney?: number; // centavos entered
+  commuteSpent?: number; // centavos
+  foodSpent?: number; // centavos
+  dailyNeeds?: number; // centavos
+  available?: number; // centavos
+  guiltFreePct?: number; // whole number 0-100
+  guiltFree?: number; // centavos
+  recommendedHulog?: number; // centavos
+  savedAt?: string; // ISO timestamp
 };
 
 export type AppData = {
@@ -19,7 +71,7 @@ export type AppData = {
   foodSpent: number; // centavos, default 0
   dailyNeeds: number; // centavos, default 0
   guiltFreePct: number; // whole number 0-100, default 30
-  goal: Goal | null;
+  goals: Goal[];
   log: LogEntry[]; // one entry per date, centavos
 };
 
@@ -51,6 +103,7 @@ export type CalcResult = {
   guiltFreeSharePct: number;
   hulogSharePct: number;
   logTotal: number;
+  goalLogTotal: number;
   saved: number;
   remaining: number;
   progressPct: number;
@@ -63,6 +116,97 @@ export type CalcResult = {
   status: AppStatus;
 };
 
+export type GuiltFreePreview = {
+  pct: number;
+  amount: number; // centavos relative to dailyMoney entered
+  shouldWarn: boolean;
+};
+
+export function getGuiltFreePreview(
+  dailyMoneyCentavos: number,
+  pct: number,
+): GuiltFreePreview {
+  const safeDaily = Math.max(0, Math.round(dailyMoneyCentavos));
+  const clampedPct = Math.min(100, Math.max(0, Math.round(pct)));
+  const amount = Math.floor((safeDaily * clampedPct) / 100);
+  const shouldWarn = safeDaily > 0 && clampedPct > GUILT_FREE_WARNING_THRESHOLD;
+  return { pct: clampedPct, amount, shouldWarn };
+}
+
+export function sortLogEntries(entries: LogEntry[]): LogEntry[] {
+  return [...entries].sort((a, b) => {
+    const byDate = b.date.localeCompare(a.date);
+    if (byDate !== 0) return byDate;
+    return (b.savedAt ?? '').localeCompare(a.savedAt ?? '');
+  });
+}
+
+export function getGoalLogEntries(log: LogEntry[], goalId: string): LogEntry[] {
+  return sortLogEntries(
+    log.filter((entry) => entry.type === 'goal' && entry.goalId === goalId),
+  );
+}
+
+export function getGoalLogTotal(log: LogEntry[], goalId: string): number {
+  return log.reduce(
+    (sum, entry) =>
+      entry.type === 'goal' && entry.goalId === goalId ? sum + entry.amount : sum,
+    0,
+  );
+}
+
+export function getLogTotals(log: LogEntry[]): {
+  allTotal: number;
+  personalTotal: number;
+  goalTotal: number;
+} {
+  let personalTotal = 0;
+  let goalTotal = 0;
+  for (const entry of log) {
+    if (entry.type === 'goal') {
+      goalTotal += entry.amount;
+    } else {
+      personalTotal += entry.amount;
+    }
+  }
+  return {
+    allTotal: personalTotal + goalTotal,
+    personalTotal,
+    goalTotal,
+  };
+}
+
+export function getGoalLabel(
+  entry: LogEntry,
+  goals: Goal[],
+): { title: string; isDeleted: boolean } {
+  if (entry.type !== 'goal') {
+    return { title: 'Personal', isDeleted: false };
+  }
+  const match = entry.goalId
+    ? goals.find((goal) => goal.id === entry.goalId)
+    : undefined;
+  if (match) {
+    return {
+      title: match.name.trim() || 'Untitled Goal',
+      isDeleted: false,
+    };
+  }
+  return {
+    title: (entry.goalTitle ?? '').trim() || 'Untitled Goal',
+    isDeleted: true,
+  };
+}
+
+export function getPrimaryGoal(goals: Goal[]): Goal | null {
+  if (goals.length === 0) return null;
+  return (
+    goals.find((goal) => goal.status === GOAL_STATUS.ACTIVE && goal.target > 0) ??
+    goals.find((goal) => goal.status === GOAL_STATUS.ACTIVE) ??
+    goals[0]
+  );
+}
+
 function sharePct(part: number, whole: number): number {
   if (whole <= 0 || part <= 0) return 0;
   return Math.min(100, Math.round((part / whole) * 100));
@@ -72,7 +216,11 @@ function sharePct(part: number, whole: number): number {
  * Pure calculation engine for the Daily Money > Commute Spent > Food Spent > Daily Needs
  * series, recommended hulog, goal progress, and recommendation status.
  */
-export function calculateAppState(data: AppData, todayIso: string): CalcResult {
+export function calculateAppState(
+  data: AppData,
+  todayIso: string,
+  goalOverride?: Goal | null,
+): CalcResult {
   const afterCommute = data.dailyMoney - data.commuteSpent;
   const afterFood = afterCommute - data.foodSpent;
   const totalExpenses = data.commuteSpent + data.foodSpent;
@@ -89,21 +237,26 @@ export function calculateAppState(data: AppData, todayIso: string): CalcResult {
   const hulogSharePct = sharePct(dailySavings, data.dailyMoney);
 
   const logTotal = data.log.reduce((sum, entry) => sum + entry.amount, 0);
-  const goal = data.goal;
+  const goal =
+    goalOverride !== undefined ? goalOverride : getPrimaryGoal(data.goals);
+  const hasPesoTarget = goal !== null && goal.target > 0;
+  const goalLogTotal = goal ? getGoalLogTotal(data.log, goal.id) : 0;
 
-  const saved = goal ? goal.startingSaved + logTotal : logTotal;
-  const remaining = goal ? Math.max(0, goal.target - saved) : 0;
+  const saved = goal ? goal.startingSaved + goalLogTotal : logTotal;
+  const remaining = hasPesoTarget ? Math.max(0, goal.target - saved) : 0;
   const progressPct =
-    goal && goal.target > 0
-      ? remaining === 0
+    goal && hasPesoTarget
+      ? remaining === 0 || goal.status === GOAL_STATUS.COMPLETED
         ? 100
         : Math.min(99, Math.floor((saved / goal.target) * 100))
-      : 0;
+      : goal?.status === GOAL_STATUS.COMPLETED
+        ? 100
+        : 0;
 
   const daysNeeded =
-    goal && remaining > 0 && dailySavings > 0
+    hasPesoTarget && remaining > 0 && dailySavings > 0
       ? Math.ceil(remaining / dailySavings)
-      : goal && remaining === 0
+      : hasPesoTarget && remaining === 0
         ? 0
         : null;
 
@@ -116,7 +269,7 @@ export function calculateAppState(data: AppData, todayIso: string): CalcResult {
       : null;
 
   const required =
-    goal && daysLeft !== null && daysLeft > 0
+    hasPesoTarget && daysLeft !== null && daysLeft > 0
       ? Math.ceil(remaining / daysLeft)
       : null;
 
@@ -126,7 +279,7 @@ export function calculateAppState(data: AppData, todayIso: string): CalcResult {
       : null;
 
   const earliestDate =
-    goal && remaining > 0 && available > 0
+    hasPesoTarget && remaining > 0 && available > 0
       ? addDaysLocalISO(todayIso, Math.ceil(remaining / available))
       : null;
 
@@ -136,6 +289,7 @@ export function calculateAppState(data: AppData, todayIso: string): CalcResult {
     available,
     dailySavings,
     goal,
+    hasPesoTarget,
     remaining,
     daysLeft,
     required,
@@ -159,6 +313,7 @@ export function calculateAppState(data: AppData, todayIso: string): CalcResult {
     guiltFreeSharePct,
     hulogSharePct,
     logTotal,
+    goalLogTotal,
     saved,
     remaining,
     progressPct,
@@ -178,6 +333,7 @@ function determineStatus(params: {
   available: number;
   dailySavings: number;
   goal: Goal | null;
+  hasPesoTarget: boolean;
   remaining: number;
   daysLeft: number | null;
   required: number | null;
@@ -188,6 +344,7 @@ function determineStatus(params: {
     available,
     dailySavings,
     goal,
+    hasPesoTarget,
     remaining,
     daysLeft,
     required,
@@ -199,11 +356,14 @@ function determineStatus(params: {
   if (goal === null) {
     return 'no_goal';
   }
-  if (remaining === 0) {
+  if (goal.status === GOAL_STATUS.COMPLETED || (hasPesoTarget && remaining === 0)) {
     return 'completed';
   }
   if (goal.targetDate !== null && daysLeft !== null && daysLeft <= 0) {
     return 'date_passed';
+  }
+  if (!hasPesoTarget) {
+    return dailySavings === 0 ? 'no_savings' : 'on_track';
   }
   if (goal.targetDate === null && dailySavings === 0) {
     return 'no_savings';

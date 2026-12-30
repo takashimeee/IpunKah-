@@ -6,6 +6,7 @@ type PesoFieldProps = {
   valueCentavos: number;
   onValidCentavos: (centavos: number) => void;
   mustBePositive?: boolean;
+  hideLabel?: boolean;
   hint?: string;
   placeholder?: string;
 };
@@ -15,6 +16,7 @@ export function PesoField({
   valueCentavos,
   onValidCentavos,
   mustBePositive = false,
+  hideLabel = false,
   hint,
   placeholder = '0.00',
 }: PesoFieldProps) {
@@ -51,9 +53,12 @@ export function PesoField({
 
   return (
     <div className="field">
-      <label className="field-label" htmlFor={inputId}>
+      <label
+        className={hideLabel ? 'sr-only' : 'field-label'}
+        htmlFor={inputId}
+      >
         <span>{label}</span>
-        {hint ? <span className="field-hint">{hint}</span> : null}
+        {hint && !hideLabel ? <span className="field-hint">{hint}</span> : null}
       </label>
       <div className={`peso-input-wrap${error ? ' is-invalid' : ''}`}>
         <span className="peso-prefix" aria-hidden="true">
@@ -63,7 +68,7 @@ export function PesoField({
           id={inputId}
           type="text"
           inputMode="decimal"
-          className="peso-input"
+          className="peso-input tabular-nums"
           value={raw}
           placeholder={placeholder}
           aria-invalid={error !== null}

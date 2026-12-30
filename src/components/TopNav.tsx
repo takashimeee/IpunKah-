@@ -1,6 +1,7 @@
-import { BrandMarkIcon } from './Icons.tsx';
+import ipunkaLogo from '../assets/IpunkaLogo.png';
+import { IponIcon, LogIcon, TargetIcon } from './Icons.tsx';
 
-export type NavTab = 'overview' | 'expenses' | 'hulog' | 'log';
+export type NavTab = 'ipon' | 'goal' | 'log';
 
 type TopNavProps = {
   activeTab: NavTab;
@@ -8,46 +9,77 @@ type TopNavProps = {
   todayIso: string;
 };
 
-const NAV_ITEMS: { id: NavTab; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'expenses', label: 'Expenses' },
-  { id: 'hulog', label: 'Hulog' },
-  { id: 'log', label: 'Daily Log' },
+const NAV_ITEMS: { id: NavTab; label: string; icon: React.ReactNode }[] = [
+  { id: 'ipon', label: 'Ipon', icon: <IponIcon /> },
+  { id: 'goal', label: 'Goal', icon: <TargetIcon /> },
+  { id: 'log', label: 'Log', icon: <LogIcon /> },
 ];
 
-export function TopNav({ activeTab, onSelectTab, todayIso }: TopNavProps) {
+export function TopNav({
+  activeTab,
+  onSelectTab,
+  todayIso,
+}: TopNavProps) {
   return (
-    <header className="topbar">
-      <div className="brand">
-        <span className="brand-mark">
-          <BrandMarkIcon />
-        </span>
-        <span className="brand-name">Ipunka!</span>
-      </div>
+    <>
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-mark">
+            <img
+              src={ipunkaLogo}
+              alt="Ipunka! logo"
+              className="brand-logo"
+            />
+          </span>
+          <div className="brand-copy">
+            <span className="brand-name">Ipunka!</span>
+            <span className="brand-motto">A saved peso is considered ipon</span>
+          </div>
+        </div>
 
-      <nav className="pill-nav" aria-label="Dashboard sections">
+        <nav className="desktop-nav" aria-label="Dashboard sections">
+          {NAV_ITEMS.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`desktop-nav-btn animate-interactive${active ? ' is-active' : ''}`}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => onSelectTab(item.id)}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="topbar-meta">
+          <span className="date-chip tabular-nums" title="Local date">
+            <span className="date-chip-dot" aria-hidden="true" />
+            <span>{todayIso}</span>
+          </span>
+        </div>
+      </header>
+
+      <nav className="mobile-nav" aria-label="Primary navigation">
         {NAV_ITEMS.map((item) => {
           const active = activeTab === item.id;
           return (
             <button
               key={item.id}
               type="button"
-              className={`pill-nav-btn animate-interactive${active ? ' is-active' : ''}`}
+              className={`mobile-nav-btn animate-interactive${active ? ' is-active' : ''}`}
               aria-current={active ? 'page' : undefined}
               onClick={() => onSelectTab(item.id)}
             >
-              {item.label}
+              {item.icon}
+              <span>{item.label}</span>
             </button>
           );
         })}
       </nav>
-
-      <div className="topbar-meta">
-        <span className="date-chip tabular-nums" title="Local date">
-          <span className="date-chip-dot" aria-hidden="true" />
-          <span>{todayIso}</span>
-        </span>
-      </div>
-    </header>
+    </>
   );
 }
