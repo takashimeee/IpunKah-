@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import type { Goal } from '../lib/calc.ts';
 import {
+  addDaysLocalISO,
   centavosToInputString,
   isValidLocalDateISO,
   parsePesosToCentavos,
@@ -44,6 +45,8 @@ export function GoalModal({ goal, todayIso, onSave, onClose }: GoalModalProps) {
     return () => window.removeEventListener('keydown', handleKey);
   }, [onClose]);
 
+  const tomorrowIso = addDaysLocalISO(todayIso, 1);
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const trimmedName = name.trim();
@@ -55,10 +58,21 @@ export function GoalModal({ goal, todayIso, onSave, onClose }: GoalModalProps) {
       setError('Pick a valid start date.');
       return;
     }
+    const unchangedOldStart = goal !== null && startDate === goal.startDate;
+    if (!unchangedOldStart && startDate < todayIso) {
+      setError('Start date must be today or later.');
+      return;
+    }
+
     const cleanTargetDate = targetDate.trim() === '' ? null : targetDate.trim();
     if (cleanTargetDate !== null) {
       if (!isValidLocalDateISO(cleanTargetDate)) {
         setError('Pick a valid target date.');
+        return;
+      }
+      const unchangedOldTarget = goal !== null && cleanTargetDate === goal.targetDate;
+      if (!unchangedOldTarget && cleanTargetDate < tomorrowIso) {
+        setError('Target date must be tomorrow or later.');
         return;
       }
       if (cleanTargetDate < startDate) {
@@ -97,6 +111,7 @@ export function GoalModal({ goal, todayIso, onSave, onClose }: GoalModalProps) {
       target,
       startingSaved,
       status: goal?.status ?? 'active',
+      ...(goal?.heldDates ? { heldDates: goal.heldDates } : {}),
     });
   }
 
@@ -163,6 +178,7 @@ export function GoalModal({ goal, todayIso, onSave, onClose }: GoalModalProps) {
                 id={startId}
                 type="date"
                 className="text-input tabular-nums"
+                min={goal && goal.startDate < todayIso ? undefined : todayIso}
                 value={startDate}
                 onChange={(e) => {
                   setStartDate(e.target.value);
@@ -181,6 +197,11 @@ export function GoalModal({ goal, todayIso, onSave, onClose }: GoalModalProps) {
                   id={targetDateId}
                   type="date"
                   className="text-input tabular-nums"
+                  min={
+                    goal?.targetDate && goal.targetDate < tomorrowIso
+                      ? undefined
+                      : tomorrowIso
+                  }
                   value={targetDate}
                   onChange={(e) => {
                     setTargetDate(e.target.value);

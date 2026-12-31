@@ -4,10 +4,11 @@ import { getStatusCopy } from '../lib/statusCopy.ts';
 type StatusBannerProps = {
   calc: CalcResult;
   goal: Goal | null;
+  usualHulog?: number;
 };
 
-export function StatusBanner({ calc, goal }: StatusBannerProps) {
-  const { tone, title, detail } = getStatusCopy(calc, goal);
+export function StatusBanner({ calc, goal, usualHulog }: StatusBannerProps) {
+  const { tone, title, detail } = getStatusCopy(calc, goal, usualHulog);
   return (
     <div className={`status-banner is-${tone}`} role="status">
       <div className="status-banner-head">

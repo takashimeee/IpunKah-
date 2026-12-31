@@ -16,7 +16,7 @@ type GoalCardMenuProps = {
   todayIso: string;
   onConfirmGoal: (goal: Goal) => void;
   onSetBackGoal: (goal: Goal, newTargetDate: string) => void;
-  onToggleHold: (goal: Goal) => void;
+  onHoldToday: (goal: Goal) => void;
   onDeleteGoal: (goal: Goal) => void;
 };
 
@@ -25,7 +25,7 @@ export function GoalCardMenu({
   todayIso,
   onConfirmGoal,
   onSetBackGoal,
-  onToggleHold,
+  onHoldToday,
   onDeleteGoal,
 }: GoalCardMenuProps) {
   const [open, setOpen] = useState(false);
@@ -73,14 +73,19 @@ export function GoalCardMenu({
     setMode('setback');
   }
 
+  const isHeldToday =
+    (goal.heldDates?.includes(todayIso) ?? false) ||
+    goal.status === GOAL_STATUS.ON_HOLD;
+
   function submitSetBack(e: FormEvent) {
     e.preventDefault();
     if (!isValidLocalDateISO(newDate)) {
       setDateError('Pick a valid date.');
       return;
     }
-    if (newDate < goal.startDate) {
-      setDateError(`Pick a date on or after ${goal.startDate}.`);
+    const minNext = addDaysLocalISO(todayIso, 1);
+    if (newDate < minNext) {
+      setDateError('Pick a target date of tomorrow or later.');
       return;
     }
     setMode('none');
@@ -137,13 +142,14 @@ export function GoalCardMenu({
             type="button"
             role="menuitem"
             className="goal-menu-item"
+            disabled={goal.status === GOAL_STATUS.COMPLETED}
             onClick={() => {
               setOpen(false);
-              onToggleHold(goal);
+              onHoldToday(goal);
             }}
           >
-            {goal.status === GOAL_STATUS.ON_HOLD ? <PlayIcon /> : <PauseIcon />}
-            <span>{goal.status === GOAL_STATUS.ON_HOLD ? 'Resume' : 'Hold'}</span>
+            {isHeldToday ? <PlayIcon /> : <PauseIcon />}
+            <span>{isHeldToday ? 'Resume' : 'Hold today'}</span>
           </button>
 
           <div className="goal-menu-sep" aria-hidden="true" />

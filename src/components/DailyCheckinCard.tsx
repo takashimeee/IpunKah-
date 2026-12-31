@@ -1,30 +1,50 @@
 import { useId, useState } from 'react';
 import {
   GUILT_FREE_WARNING_THRESHOLD,
-  getGuiltFreePreview,
+  calculateTreat,
+  sumCategoryAmounts,
   type CalcResult,
+  type CategoryAmounts,
+  type GuiltFreeMode,
 } from '../lib/calc.ts';
+import {
+  CATEGORIES,
+  CATEGORY_BY_ID,
+  type CategoryId,
+} from '../lib/categories.ts';
 import {
   centavosToInputString,
   formatCentavos,
   parsePesosToCentavos,
 } from '../lib/money.ts';
-import { ChartIcon, CloseIcon, MinusIcon, PlusIcon } from './Icons.tsx';
+import { AddCategoryModal } from './AddCategoryModal.tsx';
+import {
+  CategoryIcon,
+  ChartIcon,
+  CloseIcon,
+  DailyMoneyIcon,
+  MinusIcon,
+  PlusIcon,
+  TreatIcon,
+} from './Icons.tsx';
 
 export type IponDraftValues = {
   dailyMoney: number;
-  commuteSpent: number;
-  foodSpent: number;
-  dailyNeeds: number;
+  categoryAmounts: CategoryAmounts;
+  guiltFreeMode: GuiltFreeMode;
   guiltFreePct: number;
+  guiltFreeAmount: number;
 };
 
 type DailyCheckinCardProps = {
   calc: CalcResult;
   draft: IponDraftValues;
+  selectedCategories: CategoryId[];
   hasConfirmed: boolean;
   isStale: boolean;
   onChangeDraft: (patch: Partial<IponDraftValues>) => void;
+  onAddCategory: (id: CategoryId) => void;
+  onRemoveCategory: (id: CategoryId) => void;
   onConfirm: () => void;
 };
 
@@ -33,25 +53,27 @@ type BarItem = {
   label: string;
   tooltipTitle: string;
   value: number;
-  tone: 'neutral' | 'commute' | 'food' | 'orange' | 'lime';
+  color: string;
 };
-
-type FieldKey = 'dailyMoney' | 'commuteSpent' | 'foodSpent' | 'dailyNeeds';
 
 function DraftPesoRow({
   label,
   hint,
-  dotColor,
+  iconColor,
+  icon,
   raw,
   error,
   onChangeRaw,
+  onRemove,
 }: {
   label: string;
   hint: string;
-  dotColor: string;
+  iconColor: string;
+  icon: React.ReactNode;
   raw: string;
   error: string | null;
   onChangeRaw: (next: string) => void;
+  onRemove?: () => void;
 }) {
   const inputId = useId();
   const errorId = useId();
@@ -60,10 +82,29 @@ function DraftPesoRow({
     <div className="checkin-row">
       <div className="checkin-row-head">
         <label className="checkin-step-label" htmlFor={inputId}>
-          <span className="legend-dot" style={{ background: dotColor }} />
+          <span
+            className="checkin-label-icon"
+            style={{ color: iconColor }}
+            aria-hidden="true"
+          >
+            {icon}
+          </span>
           {label}
         </label>
-        <span className="checkin-balance">{hint}</span>
+        <div className="checkin-row-meta">
+          <span className="checkin-balance">{hint}</span>
+          {onRemove ? (
+            <button
+              type="button"
+              className="cat-remove-btn animate-interactive"
+              aria-label={`Remove ${label}`}
+              title={`Remove ${label}`}
+              onClick={onRemove}
+            >
+              <CloseIcon />
+            </button>
+          ) : null}
+        </div>
       </div>
       <div className={`peso-input-wrap${error ? ' is-invalid' : ''}`}>
         <span className="peso-prefix" aria-hidden="true">
@@ -93,85 +134,133 @@ function DraftPesoRow({
 export function DailyCheckinCard({
   calc,
   draft,
+  selectedCategories,
   hasConfirmed,
   isStale,
   onChangeDraft,
+  onAddCategory,
+  onRemoveCategory,
   onConfirm,
 }: DailyCheckinCardProps) {
   const sliderId = useId();
+  const pesoTreatId = useId();
   const [selectedBar, setSelectedBar] = useState<string>('hulog');
   const [showChart, setShowChart] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : false,
   );
   const [warningDismissed, setWarningDismissed] = useState(false);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
-  const [rawValues, setRawValues] = useState<Record<FieldKey, string>>(() => ({
-    dailyMoney: centavosToInputString(draft.dailyMoney),
-    commuteSpent: centavosToInputString(draft.commuteSpent),
-    foodSpent: centavosToInputString(draft.foodSpent),
-    dailyNeeds: centavosToInputString(draft.dailyNeeds),
-  }));
-  const [errors, setErrors] = useState<Record<FieldKey, string | null>>({
-    dailyMoney: null,
-    commuteSpent: null,
-    foodSpent: null,
-    dailyNeeds: null,
+  const [dailyRaw, setDailyRaw] = useState(() =>
+    centavosToInputString(draft.dailyMoney),
+  );
+  const [dailyError, setDailyError] = useState<string | null>(null);
+  const [catRaws, setCatRaws] = useState<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    for (const id of selectedCategories) {
+      out[id] = centavosToInputString(draft.categoryAmounts[id] ?? 0);
+    }
+    return out;
   });
+  const [catErrors, setCatErrors] = useState<Record<string, string | null>>({});
+  const [treatRaw, setTreatRaw] = useState(() =>
+    draft.guiltFreeAmount > 0 ? centavosToInputString(draft.guiltFreeAmount) : '',
+  );
+  const [treatError, setTreatError] = useState<string | null>(null);
 
-  // Sync raw strings if parent resets/restores draft externally (e.g. .docx restore)
+  // Sync raw strings when parent resets/restores draft externally (e.g. after logging or restore)
   const [prevDraftSync, setPrevDraftSync] = useState(draft);
   if (
     prevDraftSync.dailyMoney !== draft.dailyMoney ||
-    prevDraftSync.commuteSpent !== draft.commuteSpent ||
-    prevDraftSync.foodSpent !== draft.foodSpent ||
-    prevDraftSync.dailyNeeds !== draft.dailyNeeds
+    prevDraftSync.categoryAmounts !== draft.categoryAmounts ||
+    prevDraftSync.guiltFreeAmount !== draft.guiltFreeAmount
   ) {
     setPrevDraftSync(draft);
-    const nextRaw = { ...rawValues };
-    const keys: FieldKey[] = [
-      'dailyMoney',
-      'commuteSpent',
-      'foodSpent',
-      'dailyNeeds',
-    ];
-    for (const key of keys) {
-      const parsed = parsePesosToCentavos(rawValues[key]);
-      if (!parsed.ok || parsed.centavos !== draft[key]) {
-        nextRaw[key] = centavosToInputString(draft[key]);
+    const parsedDaily = parsePesosToCentavos(dailyRaw);
+    if (!parsedDaily.ok || parsedDaily.centavos !== draft.dailyMoney) {
+      setDailyRaw(centavosToInputString(draft.dailyMoney));
+    }
+    const nextCatRaws: Record<string, string> = { ...catRaws };
+    for (const id of selectedCategories) {
+      const targetVal = draft.categoryAmounts[id] ?? 0;
+      const currentRaw = catRaws[id] ?? '0';
+      const parsed = parsePesosToCentavos(currentRaw);
+      if (!parsed.ok || parsed.centavos !== targetVal) {
+        nextCatRaws[id] = centavosToInputString(targetVal);
       }
     }
-    setRawValues(nextRaw);
+    setCatRaws(nextCatRaws);
+
+    const parsedTreat =
+      treatRaw.trim() === '' ? { ok: true as const, centavos: 0 } : parsePesosToCentavos(treatRaw);
+    if (!parsedTreat.ok || parsedTreat.centavos !== draft.guiltFreeAmount) {
+      setTreatRaw(
+        draft.guiltFreeAmount > 0 ? centavosToInputString(draft.guiltFreeAmount) : '',
+      );
+    }
   }
 
-  function handlePesoChange(key: FieldKey, nextRaw: string) {
-    setRawValues((prev) => ({ ...prev, [key]: nextRaw }));
-
+  function handleDailyChange(nextRaw: string) {
+    setDailyRaw(nextRaw);
     if (nextRaw.trim() === '') {
-      setErrors((prev) => ({
-        ...prev,
-        [key]: key === 'dailyMoney' ? 'Enter a daily amount.' : null,
-      }));
-      const nextPatch = { [key]: 0 } as Partial<IponDraftValues>;
+      setDailyError('Enter a daily amount.');
+      const nextPatch = { dailyMoney: 0 };
       setPrevDraftSync((prev) => ({ ...prev, ...nextPatch }));
       onChangeDraft(nextPatch);
       return;
     }
-
     const parsed = parsePesosToCentavos(nextRaw);
     if (!parsed.ok) {
-      setErrors((prev) => ({ ...prev, [key]: parsed.error }));
-      if (key === 'dailyMoney') {
-        const nextPatch = { dailyMoney: 0 };
-        setPrevDraftSync((prev) => ({ ...prev, ...nextPatch }));
-        onChangeDraft(nextPatch);
-      }
+      setDailyError(parsed.error);
+      const nextPatch = { dailyMoney: 0 };
+      setPrevDraftSync((prev) => ({ ...prev, ...nextPatch }));
+      onChangeDraft(nextPatch);
       return;
     }
-
-    setErrors((prev) => ({ ...prev, [key]: null }));
-    const nextPatch = { [key]: parsed.centavos } as Partial<IponDraftValues>;
+    setDailyError(null);
+    const nextPatch = { dailyMoney: parsed.centavos };
     setPrevDraftSync((prev) => ({ ...prev, ...nextPatch }));
     onChangeDraft(nextPatch);
+  }
+
+  function handleCategoryChange(id: CategoryId, nextRaw: string) {
+    setCatRaws((prev) => ({ ...prev, [id]: nextRaw }));
+    if (nextRaw.trim() === '') {
+      setCatErrors((prev) => ({ ...prev, [id]: null }));
+      const nextMap = { ...draft.categoryAmounts, [id]: 0 };
+      setPrevDraftSync((prev) => ({ ...prev, categoryAmounts: nextMap }));
+      onChangeDraft({ categoryAmounts: nextMap });
+      return;
+    }
+    const parsed = parsePesosToCentavos(nextRaw);
+    if (!parsed.ok) {
+      setCatErrors((prev) => ({ ...prev, [id]: parsed.error }));
+      return;
+    }
+    setCatErrors((prev) => ({ ...prev, [id]: null }));
+    const nextMap = { ...draft.categoryAmounts, [id]: parsed.centavos };
+    setPrevDraftSync((prev) => ({ ...prev, categoryAmounts: nextMap }));
+    onChangeDraft({ categoryAmounts: nextMap });
+  }
+
+  function handleRemoveCategory(id: CategoryId) {
+    setCatRaws((prev) => {
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+    setCatErrors((prev) => {
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+    onRemoveCategory(id);
+  }
+
+  function handlePickCategory(id: CategoryId) {
+    setCatRaws((prev) => ({ ...prev, [id]: '0' }));
+    setCatErrors((prev) => ({ ...prev, [id]: null }));
+    onAddCategory(id);
   }
 
   function handlePctChange(nextPct: number) {
@@ -182,11 +271,79 @@ export function DailyCheckinCard({
     onChangeDraft({ guiltFreePct: clamped });
   }
 
-  const preview = getGuiltFreePreview(draft.dailyMoney, draft.guiltFreePct);
-  const hasFieldError = Object.values(errors).some((msg) => msg !== null);
+  function handleTreatPesoChange(nextRaw: string) {
+    setTreatRaw(nextRaw);
+    if (nextRaw.trim() === '') {
+      setTreatError(null);
+      const nextPatch = { guiltFreeAmount: 0 };
+      setPrevDraftSync((prev) => ({ ...prev, ...nextPatch }));
+      onChangeDraft(nextPatch);
+      return;
+    }
+    const parsed = parsePesosToCentavos(nextRaw);
+    if (!parsed.ok) {
+      setTreatError(parsed.error);
+      return;
+    }
+    setTreatError(null);
+    const nextPatch = { guiltFreeAmount: parsed.centavos };
+    setPrevDraftSync((prev) => ({ ...prev, ...nextPatch }));
+    onChangeDraft(nextPatch);
+  }
+
+  function switchToPesoMode() {
+    const draftSpent = sumCategoryAmounts(activeAmounts);
+    const draftLeftover = Math.max(0, draft.dailyMoney - draftSpent);
+    const currentAmount = calculateTreat(draftLeftover, {
+      mode: 'pct',
+      pct: draft.guiltFreePct,
+    }).amount;
+    setTreatError(null);
+    setTreatRaw(currentAmount > 0 ? centavosToInputString(currentAmount) : '');
+    const nextPatch: Partial<IponDraftValues> = {
+      guiltFreeMode: 'peso',
+      guiltFreeAmount: currentAmount,
+    };
+    setPrevDraftSync((prev) => ({ ...prev, ...nextPatch }));
+    onChangeDraft(nextPatch);
+  }
+
+  function switchToSliderMode() {
+    const draftSpent = sumCategoryAmounts(activeAmounts);
+    const draftLeftover = Math.max(0, draft.dailyMoney - draftSpent);
+    const clamped = Math.min(draft.guiltFreeAmount, draftLeftover);
+    const nextPct =
+      draftLeftover > 0
+        ? Math.min(100, Math.round((clamped * 100) / draftLeftover))
+        : draft.guiltFreePct;
+    setTreatError(null);
+    onChangeDraft({
+      guiltFreeMode: 'pct',
+      guiltFreePct: nextPct,
+    });
+  }
+
+  const activeAmounts: CategoryAmounts = {};
+  for (const id of selectedCategories) {
+    activeAmounts[id] = draft.categoryAmounts[id] ?? 0;
+  }
+
+  const draftSpent = sumCategoryAmounts(activeAmounts);
+  const draftLeftover = Math.max(0, draft.dailyMoney - draftSpent);
+  const treatPreview = calculateTreat(draftLeftover, {
+    mode: draft.guiltFreeMode,
+    pct: draft.guiltFreePct,
+    pesoAmount: draft.guiltFreeAmount,
+  });
+
+  const hasFieldError =
+    dailyError !== null ||
+    Object.values(catErrors).some((msg) => msg !== null) ||
+    (draft.guiltFreeMode === 'peso' && treatError !== null);
   const canConfirm = draft.dailyMoney > 0 && !hasFieldError;
   const showResults = hasConfirmed && !isStale && calc.dailyMoney > 0;
-  const showWarning = preview.shouldWarn && !warningDismissed;
+  const showWarning = treatPreview.shouldWarn && !warningDismissed;
+  const allAdded = selectedCategories.length >= CATEGORIES.length;
 
   const safeHulog = Math.max(0, calc.dailySavings);
 
@@ -196,35 +353,35 @@ export function DailyCheckinCard({
       label: 'Budget',
       tooltipTitle: 'Daily Money',
       value: calc.dailyMoney,
-      tone: 'neutral',
+      color: 'var(--bg-track)',
     },
     {
-      id: 'commute',
-      label: 'Commute',
-      tooltipTitle: 'Commute Spent',
-      value: calc.commuteSpent,
-      tone: 'commute',
-    },
-    {
-      id: 'food',
-      label: 'Food',
-      tooltipTitle: 'Food Spent',
-      value: calc.foodSpent,
-      tone: 'food',
+      id: 'spent',
+      label: 'Spent',
+      tooltipTitle: 'Total Spent',
+      value: calc.totalOut,
+      color: 'var(--seg-food)',
     },
     {
       id: 'left',
       label: 'Left',
       tooltipTitle: 'Leftover',
       value: Math.max(0, calc.available),
-      tone: 'orange',
+      color: 'var(--orange)',
+    },
+    {
+      id: 'treat',
+      label: 'Treat',
+      tooltipTitle: 'Guilt-free',
+      value: calc.guiltFree,
+      color: 'var(--seg-guilt)',
     },
     {
       id: 'hulog',
       label: 'Hulog',
       tooltipTitle: 'Recommended Hulog',
       value: safeHulog,
-      tone: 'lime',
+      color: 'var(--lime)',
     },
   ];
 
@@ -241,7 +398,7 @@ export function DailyCheckinCard({
             Daily Check-in
           </h2>
           <p className="card-subtitle">
-            Set your budget, expenses, and guilt-free % before pressing Confirm.
+            Set your budget, expenses, and guilt-free treat before pressing Confirm.
           </p>
         </div>
       </div>
@@ -250,84 +407,146 @@ export function DailyCheckinCard({
         <DraftPesoRow
           label="Daily Money"
           hint="Start of day"
-          dotColor="var(--lime-deep)"
-          raw={rawValues.dailyMoney}
-          error={errors.dailyMoney}
-          onChangeRaw={(next) => handlePesoChange('dailyMoney', next)}
+          iconColor="var(--lime-deep)"
+          icon={<DailyMoneyIcon />}
+          raw={dailyRaw}
+          error={dailyError}
+          onChangeRaw={handleDailyChange}
         />
 
-        <DraftPesoRow
-          label="Commute"
-          hint="Fare & transport"
-          dotColor="var(--seg-commute)"
-          raw={rawValues.commuteSpent}
-          error={errors.commuteSpent}
-          onChangeRaw={(next) => handlePesoChange('commuteSpent', next)}
-        />
+        {selectedCategories.map((id) => {
+          const cat = CATEGORY_BY_ID[id];
+          return (
+            <DraftPesoRow
+              key={id}
+              label={cat.label}
+              hint={cat.hint}
+              iconColor={cat.color}
+              icon={<CategoryIcon id={cat.id} />}
+              raw={catRaws[id] ?? '0'}
+              error={catErrors[id] ?? null}
+              onChangeRaw={(next) => handleCategoryChange(id, next)}
+              onRemove={() => handleRemoveCategory(id)}
+            />
+          );
+        })}
 
-        <DraftPesoRow
-          label="Food"
-          hint="Meals & snacks"
-          dotColor="var(--seg-food)"
-          raw={rawValues.foodSpent}
-          error={errors.foodSpent}
-          onChangeRaw={(next) => handlePesoChange('foodSpent', next)}
-        />
-
-        <DraftPesoRow
-          label="Other Needs"
-          hint="Essentials"
-          dotColor="var(--seg-needs)"
-          raw={rawValues.dailyNeeds}
-          error={errors.dailyNeeds}
-          onChangeRaw={(next) => handlePesoChange('dailyNeeds', next)}
-        />
+        <button
+          type="button"
+          className="btn btn-ghost add-category-btn animate-interactive"
+          disabled={allAdded}
+          onClick={() => setIsAddModalOpen(true)}
+        >
+          <PlusIcon />
+          <span>{allAdded ? 'All categories added' : 'Add category'}</span>
+        </button>
 
         <div className="checkin-row guilt-row">
           <div className="guilt-header">
-            <label className="checkin-step-label" htmlFor={sliderId}>
+            <label
+              className="checkin-step-label"
+              htmlFor={draft.guiltFreeMode === 'pct' ? sliderId : pesoTreatId}
+            >
               <span
-                className="legend-dot"
-                style={{ background: 'var(--seg-guilt)' }}
-              />
+                className="checkin-label-icon"
+                style={{ color: 'var(--seg-guilt)' }}
+                aria-hidden="true"
+              >
+                <TreatIcon />
+              </span>
               Guilt-free treat
             </label>
             <div className="guilt-readout tabular-nums">
-              <strong className="guilt-pct-big">{preview.pct}%</strong>
-              <span className="guilt-peso-preview">
-                {preview.pct}% = {formatCentavos(preview.amount)}
-              </span>
+              {draft.guiltFreeMode === 'pct' ? (
+                <>
+                  <strong className="guilt-pct-big">{treatPreview.pct}%</strong>
+                  <span className="guilt-peso-preview">
+                    {treatPreview.pct}% = {formatCentavos(treatPreview.amount)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <strong className="guilt-pct-big">
+                    {formatCentavos(treatPreview.amount)}
+                  </strong>
+                  <span className="guilt-peso-preview">
+                    {treatPreview.pct}% of leftover
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
-          <div className="guilt-controls">
+          {draft.guiltFreeMode === 'pct' ? (
+            <div className="guilt-controls">
+              <button
+                type="button"
+                className="stepper-btn animate-interactive"
+                aria-label="Decrease guilt-free percentage by 1"
+                disabled={treatPreview.pct <= 0}
+                onClick={() => handlePctChange(treatPreview.pct - 1)}
+              >
+                <MinusIcon />
+              </button>
+              <input
+                id={sliderId}
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={treatPreview.pct}
+                className="slider-input"
+                onChange={(e) => handlePctChange(Number(e.target.value))}
+              />
+              <button
+                type="button"
+                className="stepper-btn animate-interactive"
+                aria-label="Increase guilt-free percentage by 1"
+                disabled={treatPreview.pct >= 100}
+                onClick={() => handlePctChange(treatPreview.pct + 1)}
+              >
+                <PlusIcon />
+              </button>
+            </div>
+          ) : (
+            <div className="guilt-peso-input-block">
+              <div className={`peso-input-wrap${treatError ? ' is-invalid' : ''}`}>
+                <span className="peso-prefix" aria-hidden="true">
+                  ₱
+                </span>
+                <input
+                  id={pesoTreatId}
+                  type="text"
+                  inputMode="decimal"
+                  className="peso-input tabular-nums"
+                  value={treatRaw}
+                  placeholder="0.00"
+                  aria-invalid={treatError !== null}
+                  onChange={(e) => handleTreatPesoChange(e.target.value)}
+                />
+              </div>
+              {treatError ? (
+                <span className="field-error" role="alert">
+                  {treatError}
+                </span>
+              ) : null}
+              {treatPreview.clamped ? (
+                <span className="guilt-clamp-note" role="status">
+                  Clamped to {formatCentavos(draftLeftover)} (your leftover) so you don&apos;t go over budget.
+                </span>
+              ) : null}
+            </div>
+          )}
+
+          <div className="guilt-mode-row">
             <button
               type="button"
-              className="stepper-btn animate-interactive"
-              aria-label="Decrease guilt-free percentage by 1"
-              disabled={preview.pct <= 0}
-              onClick={() => handlePctChange(preview.pct - 1)}
+              className="btn-link-inline guilt-mode-toggle animate-interactive"
+              onClick={
+                draft.guiltFreeMode === 'pct' ? switchToPesoMode : switchToSliderMode
+              }
             >
-              <MinusIcon />
-            </button>
-            <input
-              id={sliderId}
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={preview.pct}
-              className="slider-input"
-              onChange={(e) => handlePctChange(Number(e.target.value))}
-            />
-            <button
-              type="button"
-              className="stepper-btn animate-interactive"
-              aria-label="Increase guilt-free percentage by 1"
-              disabled={preview.pct >= 100}
-              onClick={() => handlePctChange(preview.pct + 1)}
-            >
-              <PlusIcon />
+              {draft.guiltFreeMode === 'pct' ? 'Type amount instead' : 'Use slider'}
             </button>
           </div>
 
@@ -385,11 +604,6 @@ export function DailyCheckinCard({
                       ? 8
                       : Math.max(8, Math.round((bar.value / maxBar) * 100));
                   const isSelected = selectedBar === bar.id;
-                  const toneClass =
-                    bar.tone === 'neutral' ? '' : ` is-${bar.tone}`;
-                  const dimClass =
-                    !isSelected && bar.tone === 'neutral' ? ' is-dimmed' : '';
-
                   return (
                     <button
                       key={bar.id}
@@ -415,8 +629,12 @@ export function DailyCheckinCard({
                         </span>
                       ) : null}
                       <span
-                        className={`bar-fill animate-bar-height${toneClass}${dimClass}`}
-                        style={{ height: `${pct}%` }}
+                        className="bar-fill animate-bar-height"
+                        style={{
+                          height: `${pct}%`,
+                          backgroundColor: bar.color,
+                          opacity: isSelected || bar.id !== 'daily' ? 1 : 0.72,
+                        }}
                       />
                       <span className="bar-label">{bar.label}</span>
                     </button>
@@ -426,6 +644,14 @@ export function DailyCheckinCard({
             </div>
           ) : null}
         </>
+      ) : null}
+
+      {isAddModalOpen ? (
+        <AddCategoryModal
+          selected={selectedCategories}
+          onPick={handlePickCategory}
+          onClose={() => setIsAddModalOpen(false)}
+        />
       ) : null}
     </section>
   );

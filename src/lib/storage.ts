@@ -2,11 +2,16 @@ import {
   GOAL_STATUS,
   normalizeGoalStatus,
   type AppData,
+  type CategoryAmounts,
   type Goal,
   type GoalStatus,
+  type GuiltFreeMode,
   type LogEntry,
 } from './calc.ts';
-import { getTodayLocalISO, isValidLocalDateISO } from './money.ts';
+import { isCategoryId, type CategoryId } from './categories.ts';
+import type { ChallengeBox, IponChallenge } from './challenge.ts';
+import { isValidLocalDateISO, today } from './money.ts';
+import { sanitizeThemeSettings } from './theme.ts';
 
 export const STORAGE_KEY = 'ipunka_peso_savings_v1';
 export const STORAGE_BACKUP_KEY = 'ipunka_peso_savings_v1_backup';
@@ -30,7 +35,7 @@ export function createLogEntryId(): string {
   return `log-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function createDefaultGoal(todayIso: string = getTodayLocalISO()): Goal {
+export function createDefaultGoal(todayIso: string = today()): Goal {
   return {
     id: createGoalId(),
     name: '',
@@ -96,17 +101,32 @@ function sanitizeGoal(
       ? GOAL_STATUS.COMPLETED
       : GOAL_STATUS.ACTIVE);
 
+  const heldDates = Array.isArray(g.heldDates)
+    ? Array.from(
+        new Set(
+          g.heldDates.filter(
+            (d): d is string => typeof d === 'string' && isValidLocalDateISO(d),
+          ),
+        ),
+      ).sort()
+    : undefined;
+
+  const goal: Goal = {
+    id,
+    name: g.name,
+    target,
+    startingSaved,
+    startDate,
+    targetDate,
+    note,
+    status,
+  };
+  if (heldDates && heldDates.length > 0) {
+    goal.heldDates = heldDates;
+  }
+
   return {
-    goal: {
-      id,
-      name: g.name,
-      target,
-      startingSaved,
-      startDate,
-      targetDate,
-      note,
-      status,
-    },
+    goal,
     migrated,
   };
 }
@@ -144,6 +164,84 @@ function sanitizeGoalsSalvage(
   return { goals: [], migrated: false };
 }
 
+function sanitizeCategoryAmounts(value: unknown): CategoryAmounts | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const out: CategoryAmounts = {};
+  for (const [key, rawAmt] of Object.entries(value as Record<string, unknown>)) {
+    if ((isCategoryId(key) || key === 'other') && isNonNegativeInt(rawAmt)) {
+      out[key] = rawAmt;
+    }
+  }
+  return out;
+}
+
+function sanitizeSelectedCategories(value: unknown): CategoryId[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<CategoryId>();
+  const out: CategoryId[] = [];
+  for (const item of value) {
+    if (isCategoryId(item) && !seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function sanitizeGuiltFreeMode(value: unknown): GuiltFreeMode | undefined {
+  if (value === 'pct' || value === 'peso') return value;
+  return undefined;
+}
+
+function sanitizeChallenge(value: unknown): IponChallenge | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) return null;
+  const c = value as Record<string, unknown>;
+  if (typeof c.id !== 'string' || c.id.trim().length === 0) return null;
+  if (!isNonNegativeInt(c.target) || c.target <= 0) return null;
+  if (!isNonNegativeInt(c.maxBoxPesos) || c.maxBoxPesos <= 0) return null;
+  if (typeof c.createdAt !== 'string' || !isValidLocalDateISO(c.createdAt)) {
+    return null;
+  }
+  if (!Array.isArray(c.boxes) || c.boxes.length === 0) return null;
+  const boxes: ChallengeBox[] = [];
+  for (let i = 0; i < c.boxes.length; i++) {
+    const raw = c.boxes[i];
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+    const b = raw as Record<string, unknown>;
+    if (!isNonNegativeInt(b.amount) || b.amount <= 0) return null;
+    const crossedAt =
+      typeof b.crossedAt === 'string' && isValidLocalDateISO(b.crossedAt)
+        ? b.crossedAt
+        : null;
+    const logEntryId =
+      typeof b.logEntryId === 'string' && b.logEntryId.trim().length > 0
+        ? b.logEntryId.trim()
+        : null;
+    boxes.push({
+      id: isNonNegativeInt(b.id) ? b.id : i,
+      amount: b.amount,
+      crossedAt,
+      logEntryId,
+    });
+  }
+  const completedAt =
+    typeof c.completedAt === 'string' && isValidLocalDateISO(c.completedAt)
+      ? c.completedAt
+      : null;
+  return {
+    id: c.id.trim(),
+    target: c.target,
+    maxBoxPesos: c.maxBoxPesos,
+    createdAt: c.createdAt,
+    completedAt,
+    boxes,
+  };
+}
+
 function sortLogDescending(entries: LogEntry[]): LogEntry[] {
   return [...entries].sort((a, b) => {
     const byDate = b.date.localeCompare(a.date);
@@ -171,7 +269,7 @@ function sanitizeLogSalvage(
     }
 
     const rawType = entry.type;
-    let type: 'personal' | 'goal' = 'personal';
+    let type: 'personal' | 'goal' | 'challenge' = 'personal';
     let goalId: string | null = null;
     let goalTitle: string | null | undefined = undefined;
 
@@ -186,6 +284,9 @@ function sanitizeLogSalvage(
       if (entry.goalId !== null && entry.goalId !== undefined) {
         migrated = true;
       }
+    } else if (rawType === 'challenge') {
+      type = 'challenge';
+      goalId = null;
     } else if (rawType === 'goal') {
       if (typeof entry.goalId === 'string' && entry.goalId.trim().length > 0) {
         type = 'goal';
@@ -228,11 +329,19 @@ function sanitizeLogSalvage(
     };
 
     if (goalTitle !== undefined) clean.goalTitle = goalTitle;
+    if (isNonNegativeInt(entry.challengeBoxId)) {
+      clean.challengeBoxId = entry.challengeBoxId;
+    }
+    if (entry.isBawi === true) clean.isBawi = true;
     if (isNonNegativeInt(entry.dailyMoney)) clean.dailyMoney = entry.dailyMoney;
     if (isNonNegativeInt(entry.commuteSpent)) clean.commuteSpent = entry.commuteSpent;
     if (isNonNegativeInt(entry.foodSpent)) clean.foodSpent = entry.foodSpent;
     if (isNonNegativeInt(entry.dailyNeeds)) clean.dailyNeeds = entry.dailyNeeds;
+    const entryCatAmounts = sanitizeCategoryAmounts(entry.categoryAmounts);
+    if (entryCatAmounts) clean.categoryAmounts = entryCatAmounts;
     if (isInt(entry.available)) clean.available = entry.available;
+    const entryGfMode = sanitizeGuiltFreeMode(entry.guiltFreeMode);
+    if (entryGfMode) clean.guiltFreeMode = entryGfMode;
     if (
       typeof entry.guiltFreePct === 'number' &&
       Number.isInteger(entry.guiltFreePct) &&
@@ -261,7 +370,7 @@ function sanitizeLogSalvage(
  */
 export function sanitizeAppDataWithMeta(
   raw: unknown,
-  fallbackDate: string = getTodayLocalISO(),
+  fallbackDate: string = today(),
 ): { data: AppData; migrated: boolean } {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return { data: createDefaultAppData(), migrated: false };
@@ -285,25 +394,53 @@ export function sanitizeAppDataWithMeta(
 
   const goalsResult = sanitizeGoalsSalvage(obj, fallbackDate);
   const logResult = sanitizeLogSalvage(obj.log);
+  const theme = sanitizeThemeSettings(obj.theme) ?? undefined;
+  const challenge = sanitizeChallenge(obj.challenge);
+  const selectedCategories = sanitizeSelectedCategories(obj.selectedCategories);
+  const categoryAmounts = sanitizeCategoryAmounts(obj.categoryAmounts);
+  const guiltFreeMode = sanitizeGuiltFreeMode(obj.guiltFreeMode);
+  const guiltFreeAmount = isNonNegativeInt(obj.guiltFreeAmount)
+    ? obj.guiltFreeAmount
+    : undefined;
+
+  const data: AppData = {
+    version: 1,
+    dailyMoney,
+    commuteSpent,
+    foodSpent,
+    dailyNeeds,
+    guiltFreePct,
+    goals: goalsResult.goals,
+    log: logResult.log,
+  };
+  if (selectedCategories !== undefined) {
+    data.selectedCategories = selectedCategories;
+  }
+  if (categoryAmounts !== undefined) {
+    data.categoryAmounts = categoryAmounts;
+  }
+  if (guiltFreeMode !== undefined) {
+    data.guiltFreeMode = guiltFreeMode;
+  }
+  if (guiltFreeAmount !== undefined) {
+    data.guiltFreeAmount = guiltFreeAmount;
+  }
+  if (theme) {
+    data.theme = theme;
+  }
+  if (challenge !== undefined) {
+    data.challenge = challenge;
+  }
 
   return {
-    data: {
-      version: 1,
-      dailyMoney,
-      commuteSpent,
-      foodSpent,
-      dailyNeeds,
-      guiltFreePct,
-      goals: goalsResult.goals,
-      log: logResult.log,
-    },
+    data,
     migrated: goalsResult.migrated || logResult.migrated,
   };
 }
 
 export function sanitizeAppData(
   raw: unknown,
-  fallbackDate: string = getTodayLocalISO(),
+  fallbackDate: string = today(),
 ): AppData {
   return sanitizeAppDataWithMeta(raw, fallbackDate).data;
 }
@@ -357,7 +494,7 @@ export type LoadResult = {
 
 export function loadAppDataWithMeta(
   storage: Pick<Storage, 'getItem'> | null = getDefaultStorage(),
-  fallbackDate: string = getTodayLocalISO(),
+  fallbackDate: string = today(),
 ): LoadResult {
   if (!storage) {
     return {
@@ -423,7 +560,7 @@ export function loadAppDataWithMeta(
 
 export function loadAppData(
   storage: Pick<Storage, 'getItem'> | null = getDefaultStorage(),
-  fallbackDate: string = getTodayLocalISO(),
+  fallbackDate: string = today(),
 ): AppData {
   return loadAppDataWithMeta(storage, fallbackDate).data;
 }
@@ -507,7 +644,7 @@ export async function saveMirrorSnapshot(data: AppData): Promise<boolean> {
 }
 
 export async function loadMirrorSnapshot(
-  fallbackDate: string = getTodayLocalISO(),
+  fallbackDate: string = today(),
 ): Promise<AppData | null> {
   const db = await openMirrorDb();
   if (!db) return null;
@@ -555,7 +692,7 @@ export async function requestPersistentStorage(): Promise<boolean> {
   return false;
 }
 
-export function getBackupFilename(todayIso: string = getTodayLocalISO()): string {
+export function getBackupFilename(todayIso: string = today()): string {
   return `ipunka-backup-${todayIso}.docx`;
 }
 
@@ -583,7 +720,12 @@ export function upsertLogEntry(log: LogEntry[], entry: LogEntry): LogEntry[] {
   const normalized: LogEntry = {
     ...entry,
     id: entry.id && entry.id.trim().length > 0 ? entry.id.trim() : createLogEntryId(),
-    type: entry.type === 'goal' && entry.goalId ? 'goal' : 'personal',
+    type:
+      entry.type === 'challenge'
+        ? 'challenge'
+        : entry.type === 'goal' && entry.goalId
+          ? 'goal'
+          : 'personal',
     goalId: entry.type === 'goal' && entry.goalId ? entry.goalId : null,
     goalTitle:
       entry.type === 'goal' && entry.goalId

@@ -131,7 +131,7 @@ export function GoalGaugeCard({ calc, goal, onQuickAddGoal }: GoalGaugeCardProps
                 key={i}
                 d={path}
                 className="animate-gauge-seg"
-                fill={isFilled ? '#a3e635' : '#263329'}
+                fill={isFilled ? 'var(--lime)' : 'var(--bg-track)'}
                 opacity={opacity}
               />
             );
@@ -142,8 +142,8 @@ export function GoalGaugeCard({ calc, goal, onQuickAddGoal }: GoalGaugeCardProps
               cx={markerPos.x}
               cy={markerPos.y}
               r="5.5"
-              fill="#f47c2b"
-              stroke="#121714"
+              fill="var(--orange)"
+              stroke="var(--bg-card)"
               strokeWidth="2.5"
             />
           ) : null}

@@ -236,3 +236,93 @@ export function UndoIcon() {
     </svg>
   );
 }
+
+export function PaletteIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="13.5" cy="6.5" r="0.9" fill="currentColor" />
+      <circle cx="17.5" cy="10.5" r="0.9" fill="currentColor" />
+      <circle cx="8.5" cy="7.5" r="0.9" fill="currentColor" />
+      <circle cx="6.5" cy="12.5" r="0.9" fill="currentColor" />
+      <path d="M12 2a10 10 0 1 0 0 20c1.4 0 2.5-1.1 2.5-2.5 0-.6-.2-1.2-.6-1.6-.4-.5-.6-1-.6-1.6 0-1.4 1.1-2.5 2.5-2.5H18a4 4 0 0 0 4-4C22 5.4 17.5 2 12 2Z" />
+    </svg>
+  );
+}
+
+export function DailyMoneyIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2" y="6" width="20" height="12" rx="2.5" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M6 12h.01M18 12h.01" />
+    </svg>
+  );
+}
+
+export function OnlineShoppingIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="9" cy="20" r="1.4" />
+      <circle cx="18" cy="20" r="1.4" />
+      <path d="M3 4h2.5l2.2 10.5a2 2 0 0 0 2 1.5h7.6a2 2 0 0 0 2-1.5L21 7H6" />
+    </svg>
+  );
+}
+
+export function UtangIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 3v18l3-2 2.5 2L12 19l2.5 2 2.5-2 3 2V3l-3 2-2.5-2L12 5 9.5 3 7 5 4 3Z" />
+      <path d="M8.5 10h7M8.5 14h4.5" />
+    </svg>
+  );
+}
+
+export function SchoolIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M22 10L12 5 2 10l10 5 10-5Z" />
+      <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" />
+      <path d="M22 10v6" />
+    </svg>
+  );
+}
+
+export function SubscriptionIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m17 2 4 4-4 4" />
+      <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+      <path d="m7 22-4-4 4-4" />
+      <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+    </svg>
+  );
+}
+
+export function ResetIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+    </svg>
+  );
+}
+
+export function CategoryIcon({ id }: { id: string }) {
+  switch (id) {
+    case 'commute':
+      return <CommuteIcon />;
+    case 'food':
+      return <FoodIcon />;
+    case 'online_shopping':
+      return <OnlineShoppingIcon />;
+    case 'utang':
+      return <UtangIcon />;
+    case 'school':
+      return <SchoolIcon />;
+    case 'subscription':
+      return <SubscriptionIcon />;
+    default:
+      return <NeedsIcon />;
+  }
+}

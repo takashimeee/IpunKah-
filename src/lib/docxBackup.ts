@@ -297,7 +297,7 @@ function buildLogSection(log: LogEntry[], goals: Goal[]): (Paragraph | Table)[] 
       makeCell('Daily Money', { header: true, right: true }),
       makeCell('Commute', { header: true, right: true }),
       makeCell('Food', { header: true, right: true }),
-      makeCell('Needs', { header: true, right: true }),
+      makeCell('Other', { header: true, right: true }),
       makeCell('Treat', { header: true, right: true }),
       makeCell('Rec. Hulog', { header: true, right: true }),
       makeCell('Total Saved', { header: true, right: true }),

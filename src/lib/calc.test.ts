@@ -4,6 +4,7 @@ import {
   GOAL_STATUS_META,
   GUILT_FREE_WARNING_THRESHOLD,
   calculateAppState,
+  calculateTreat,
   getGoalLabel,
   getGoalLogEntries,
   getGoalLogTotal,
@@ -14,12 +15,14 @@ import {
   type Goal,
   type LogEntry,
 } from './calc.ts';
+import { CATEGORIES, LEGACY_OTHER_CATEGORY, getCategoryDisplay } from './categories.ts';
 import {
   addDaysLocalISO,
   diffCalendarDays,
   formatCentavos,
   formatLocalDateISO,
   parsePesosToCentavos,
+  today,
 } from './money.ts';
 
 const SAMPLE_DATE = '2026-06-01';
@@ -332,5 +335,101 @@ describe('money parsing, formatting, and local dates', () => {
     expect(formatLocalDateISO(localDate)).toBe('2026-06-01');
     expect(addDaysLocalISO('2026-06-01', 30)).toBe('2026-07-01');
     expect(diffCalendarDays('2026-06-01', '2026-07-01')).toBe(30);
+    expect(today(localDate)).toBe('2026-06-01');
+  });
+});
+
+describe('Phase 1: leftover-based treat, category sums, and clamping', () => {
+  it('matches spec check: 200 daily, 120 spent, 20% -> leftover 80, treat 16, hulog 64', () => {
+    const res = calculateAppState(
+      makeBaseData({
+        dailyMoney: 20_000,
+        commuteSpent: 5_000,
+        foodSpent: 7_000,
+        dailyNeeds: 0,
+        guiltFreePct: 20,
+      }),
+      SAMPLE_DATE,
+    );
+    const preview = getGuiltFreePreview(res.available, 20);
+    expect(res.totalOut).toBe(12_000);
+    expect(res.available).toBe(8_000);
+    expect(res.guiltFree).toBe(1_600);
+    expect(preview.amount).toBe(1_600);
+    expect(res.dailySavings).toBe(6_400);
+  });
+
+  it('clamps leftover to 0 when expenses exceed dailyMoney', () => {
+    const res = calculateAppState(
+      makeBaseData({
+        dailyMoney: 20_000,
+        commuteSpent: 15_000,
+        foodSpent: 10_000,
+        dailyNeeds: 0,
+        guiltFreePct: 30,
+      }),
+      SAMPLE_DATE,
+    );
+    expect(res.isOverBudget).toBe(true);
+    expect(res.available).toBe(0);
+    expect(res.guiltFree).toBe(0);
+    expect(res.dailySavings).toBe(0);
+    expect(res.status).toBe('needs_exceed');
+  });
+
+  it('supports peso mode treat and clamps when exceeding leftover', () => {
+    const exact = calculateTreat(8_000, { mode: 'peso', pct: 0, pesoAmount: 2_500 });
+    expect(exact.amount).toBe(2_500);
+    expect(exact.clamped).toBe(false);
+
+    const clamped = calculateTreat(8_000, { mode: 'peso', pct: 0, pesoAmount: 10_000 });
+    expect(clamped.amount).toBe(8_000);
+    expect(clamped.clamped).toBe(true);
+    expect(clamped.shouldWarn).toBe(true);
+
+    const res = calculateAppState(
+      makeBaseData({
+        dailyMoney: 20_000,
+        categoryAmounts: { commute: 5_000, food: 7_000 },
+        guiltFreeMode: 'peso',
+        guiltFreeAmount: 10_000,
+      }),
+      SAMPLE_DATE,
+    );
+    expect(res.available).toBe(8_000);
+    expect(res.guiltFree).toBe(8_000);
+    expect(res.treatClamped).toBe(true);
+    expect(res.dailySavings).toBe(0);
+  });
+
+  it('sums arbitrary categoryAmounts cleanly and defines all 6 canonical categories + legacy Other', () => {
+    expect(CATEGORIES.map((c) => c.id)).toEqual([
+      'commute',
+      'food',
+      'online_shopping',
+      'utang',
+      'school',
+      'subscription',
+    ]);
+    expect(getCategoryDisplay('other')).toBe(LEGACY_OTHER_CATEGORY);
+    expect(getCategoryDisplay('other').label).toBe('Other');
+
+    const res = calculateAppState(
+      makeBaseData({
+        dailyMoney: 50_000,
+        categoryAmounts: {
+          commute: 4_000,
+          food: 10_000,
+          online_shopping: 6_000,
+          subscription: 5_000,
+        },
+        guiltFreePct: 20,
+      }),
+      SAMPLE_DATE,
+    );
+    expect(res.totalOut).toBe(25_000);
+    expect(res.available).toBe(25_000);
+    expect(res.guiltFree).toBe(5_000);
+    expect(res.dailySavings).toBe(20_000);
   });
 });

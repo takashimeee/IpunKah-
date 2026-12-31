@@ -89,6 +89,45 @@ export function getTodayLocalISO(now: Date = new Date()): string {
   return formatLocalDateISO(now);
 }
 
+export const TEST_TODAY_STORAGE_KEY = 'ipunka_test_today';
+
+function isLocalhostHostname(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '[::1]'
+  );
+}
+
+/**
+ * Single date entry point for the app.
+ * Always builds YYYY-MM-DD from the device's local getFullYear/getMonth/getDate
+ * (never toISOString()). Allows a test override ONLY when running on localhost.
+ */
+export function today(now: Date = new Date()): string {
+  if (typeof window !== 'undefined' && isLocalhostHostname(window.location.hostname)) {
+    try {
+      const fromGlobal = (window as unknown as Record<string, unknown>)
+        .__IPUNKA_TEST_TODAY__;
+      if (typeof fromGlobal === 'string' && isValidLocalDateISO(fromGlobal)) {
+        return fromGlobal;
+      }
+      const params = new URLSearchParams(window.location.search);
+      const fromQuery = params.get('__today');
+      if (fromQuery && isValidLocalDateISO(fromQuery)) {
+        return fromQuery;
+      }
+      const fromStorage = window.localStorage.getItem(TEST_TODAY_STORAGE_KEY);
+      if (fromStorage && isValidLocalDateISO(fromStorage)) {
+        return fromStorage;
+      }
+    } catch {
+      // Fall through to real local date if storage or URL access is blocked
+    }
+  }
+  return formatLocalDateISO(now);
+}
+
 export function addDaysLocalISO(dateIso: string, days: number): string {
   const parts = parseIsoParts(dateIso);
   if (!parts) {

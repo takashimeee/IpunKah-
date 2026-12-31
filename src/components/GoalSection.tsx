@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   GOAL_STATUS,
   GOAL_STATUS_META,
@@ -5,20 +6,23 @@ import {
   type Goal,
   type LogEntry,
 } from '../lib/calc.ts';
-import { formatCentavos } from '../lib/money.ts';
+import { diffCalendarDays, formatCentavos } from '../lib/money.ts';
+import { computeGoalStreak } from '../lib/streaks.ts';
+import { AlkansyaCard } from './AlkansyaCard.tsx';
 import { GoalCardMenu } from './GoalCardMenu.tsx';
-import { CalendarIcon, PlusIcon, UndoIcon } from './Icons.tsx';
+import { CalendarIcon, PauseIcon, PlusIcon, UndoIcon } from './Icons.tsx';
 
 type GoalSectionProps = {
   goals: Goal[];
   log: LogEntry[];
   todayIso: string;
+  usualHulog: number;
   onAddGoal: () => void;
   onEditGoal: (goal: Goal) => void;
   onRequestConfirmGoal: (goal: Goal) => void;
   onUndoGoal: (goal: Goal) => void;
   onSetBackGoal: (goal: Goal, newTargetDate: string) => void;
-  onToggleHold: (goal: Goal) => void;
+  onHoldToday: (goal: Goal) => void;
   onDeleteGoal: (goal: Goal) => void;
 };
 
@@ -26,14 +30,17 @@ export function GoalSection({
   goals,
   log,
   todayIso,
+  usualHulog,
   onAddGoal,
   onEditGoal,
   onRequestConfirmGoal,
   onUndoGoal,
   onSetBackGoal,
-  onToggleHold,
+  onHoldToday,
   onDeleteGoal,
 }: GoalSectionProps) {
+  const [openStreakGoalId, setOpenStreakGoalId] = useState<string | null>(null);
+
   return (
     <section
       className="card animate-card"
@@ -80,13 +87,37 @@ export function GoalSection({
                 : 0;
             const isDueToday =
               goal.status === GOAL_STATUS.ACTIVE && goal.targetDate === todayIso;
+            const isHeldToday =
+              (goal.heldDates?.includes(todayIso) ?? false) ||
+              goal.status === GOAL_STATUS.ON_HOLD;
+            const remaining = hasTarget ? Math.max(0, goal.target - saved) : 0;
+            const daysLeft =
+              goal.targetDate !== null
+                ? diffCalendarDays(todayIso, goal.targetDate)
+                : null;
+            const needPerDay =
+              hasTarget &&
+              remaining > 0 &&
+              daysLeft !== null &&
+              daysLeft > 0 &&
+              goal.status !== GOAL_STATUS.COMPLETED
+                ? Math.ceil(remaining / daysLeft)
+                : null;
+            const isStretchPace = needPerDay !== null && needPerDay > usualHulog;
+            const goalStreak = computeGoalStreak(
+              goal,
+              log,
+              todayIso,
+              needPerDay ?? 0,
+            );
+            const showStreakJar = openStreakGoalId === goal.id;
 
             return (
               <article
                 key={goal.id}
                 role="listitem"
                 className={`goal-item-card animate-row${
-                  goal.status === GOAL_STATUS.ON_HOLD ? ' is-paused' : ''
+                  isHeldToday ? ' is-paused' : ''
                 }${goal.status === GOAL_STATUS.COMPLETED ? ' is-done' : ''}`}
               >
                 <div
@@ -108,8 +139,16 @@ export function GoalSection({
                         {goal.name.trim() || 'Untitled Goal'}
                       </h3>
                       <div className="goal-item-badges">
-                        <span className={`status-pill ${meta.pillClass}`}>
-                          {meta.label}
+                        <span
+                          className={`status-pill ${
+                            isHeldToday && goal.status === GOAL_STATUS.ACTIVE
+                              ? 'is-warn'
+                              : meta.pillClass
+                          }`}
+                        >
+                          {isHeldToday && goal.status === GOAL_STATUS.ACTIVE
+                            ? 'On hold today'
+                            : meta.label}
                         </span>
                         {isDueToday ? (
                           <span className="status-pill is-orange">Due today</span>
@@ -148,6 +187,16 @@ export function GoalSection({
                     </span>
                   ) : null}
 
+                  {isStretchPace && needPerDay !== null ? (
+                    <p className="goal-stretch-note tabular-nums">
+                      Medyo mahirap ito: you&apos;ll need {formatCentavos(needPerDay)} a day.
+                    </p>
+                  ) : needPerDay !== null ? (
+                    <span className="field-hint tabular-nums">
+                      Need {formatCentavos(needPerDay)}/day ({daysLeft} {daysLeft === 1 ? 'day' : 'days'} left)
+                    </span>
+                  ) : null}
+
                   {goal.status === GOAL_STATUS.COMPLETED ? (
                     <div className="goal-item-footer">
                       <button
@@ -162,6 +211,49 @@ export function GoalSection({
                         Undo
                       </button>
                     </div>
+                  ) : (
+                    <div className="goal-item-quick-actions">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm animate-interactive"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onHoldToday(goal);
+                        }}
+                      >
+                        <PauseIcon />
+                        {isHeldToday ? 'Resume' : 'Hold today'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm animate-interactive tabular-nums"
+                        aria-expanded={showStreakJar}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenStreakGoalId((prev) =>
+                            prev === goal.id ? null : goal.id,
+                          );
+                        }}
+                      >
+                        {goalStreak.streak}d streak
+                        {goalStreak.pendingBawi > 0
+                          ? ` · +${formatCentavos(goalStreak.pendingBawi)}`
+                          : ''}
+                      </button>
+                    </div>
+                  )}
+
+                  {showStreakJar ? (
+                    <div
+                      className="goal-streak-inline"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <AlkansyaCard
+                        title={`${goal.name.trim() || 'Goal'} Streak`}
+                        state={goalStreak}
+                        compact
+                      />
+                    </div>
                   ) : null}
                 </div>
 
@@ -170,7 +262,7 @@ export function GoalSection({
                   todayIso={todayIso}
                   onConfirmGoal={onRequestConfirmGoal}
                   onSetBackGoal={onSetBackGoal}
-                  onToggleHold={onToggleHold}
+                  onHoldToday={onHoldToday}
                   onDeleteGoal={onDeleteGoal}
                 />
               </article>

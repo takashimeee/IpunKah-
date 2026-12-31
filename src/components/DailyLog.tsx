@@ -12,12 +12,17 @@ import {
 import {
   centavosToInputString,
   formatCentavos,
-  getTodayLocalISO,
   isValidLocalDateISO,
   parsePesosToCentavos,
+  today,
 } from '../lib/money.ts';
 import { createLogEntryId } from '../lib/storage.ts';
-import { ChevronDownIcon, SearchIcon } from './Icons.tsx';
+import {
+  CATEGORIES,
+  LEGACY_OTHER_CATEGORY,
+  getCategoryDisplay,
+  type AnyCategoryId,
+} from '../lib/categories.ts';
 
 type LogSection = 'all' | 'personal' | 'goal';
 
@@ -30,12 +35,16 @@ type DailyLogProps = {
   onDeleteEntry: (idOrDate: string) => void;
 };
 
+import { ChevronDownIcon, SearchIcon } from './Icons.tsx';
+
 function hasBreakdown(entry: LogEntry): boolean {
   return (
     entry.dailyMoney !== undefined ||
     entry.commuteSpent !== undefined ||
     entry.foodSpent !== undefined ||
     entry.dailyNeeds !== undefined ||
+    (entry.categoryAmounts !== undefined &&
+      Object.keys(entry.categoryAmounts).length > 0) ||
     entry.guiltFreePct !== undefined ||
     entry.guiltFree !== undefined ||
     entry.recommendedHulog !== undefined
@@ -63,7 +72,7 @@ export function DailyLog({
   const searchId = useId();
 
   const [section, setSection] = useState<LogSection>('all');
-  const [date, setDate] = useState(() => getTodayLocalISO());
+  const [date, setDate] = useState(() => today());
   const [amountRaw, setAmountRaw] = useState('');
   const [destValue, setDestValue] = useState<string>('personal');
   const [search, setSearch] = useState('');
@@ -379,30 +388,54 @@ export function DailyLog({
                       : '—'}
                   </strong>
                 </div>
-                <div className="log-detail-item">
-                  <span className="log-detail-label">Commute</span>
-                  <strong className="log-detail-val tabular-nums">
-                    {entry.commuteSpent !== undefined
-                      ? formatCentavos(entry.commuteSpent)
-                      : '—'}
-                  </strong>
-                </div>
-                <div className="log-detail-item">
-                  <span className="log-detail-label">Food</span>
-                  <strong className="log-detail-val tabular-nums">
-                    {entry.foodSpent !== undefined
-                      ? formatCentavos(entry.foodSpent)
-                      : '—'}
-                  </strong>
-                </div>
-                <div className="log-detail-item">
-                  <span className="log-detail-label">Other needs</span>
-                  <strong className="log-detail-val tabular-nums">
-                    {entry.dailyNeeds !== undefined
-                      ? formatCentavos(entry.dailyNeeds)
-                      : '—'}
-                  </strong>
-                </div>
+                {entry.categoryAmounts &&
+                Object.keys(entry.categoryAmounts).length > 0 ? (
+                  <>
+                    {Object.entries(entry.categoryAmounts).map(([catKey, amt]) => {
+                      const def =
+                        CATEGORIES.find((c) => c.id === catKey) ??
+                        (catKey === 'other' ? LEGACY_OTHER_CATEGORY : null);
+                      const catLabel = def
+                        ? def.label
+                        : getCategoryDisplay(catKey as AnyCategoryId)?.label ?? catKey;
+                      return (
+                        <div key={catKey} className="log-detail-item">
+                          <span className="log-detail-label">{catLabel}</span>
+                          <strong className="log-detail-val tabular-nums">
+                            {formatCentavos(amt)}
+                          </strong>
+                        </div>
+                      );
+                    })}
+                  </>
+                ) : (
+                  <>
+                    <div className="log-detail-item">
+                      <span className="log-detail-label">Commute</span>
+                      <strong className="log-detail-val tabular-nums">
+                        {entry.commuteSpent !== undefined
+                          ? formatCentavos(entry.commuteSpent)
+                          : '—'}
+                      </strong>
+                    </div>
+                    <div className="log-detail-item">
+                      <span className="log-detail-label">Food</span>
+                      <strong className="log-detail-val tabular-nums">
+                        {entry.foodSpent !== undefined
+                          ? formatCentavos(entry.foodSpent)
+                          : '—'}
+                      </strong>
+                    </div>
+                    <div className="log-detail-item">
+                      <span className="log-detail-label">Other</span>
+                      <strong className="log-detail-val tabular-nums">
+                        {entry.dailyNeeds !== undefined
+                          ? formatCentavos(entry.dailyNeeds)
+                          : '—'}
+                      </strong>
+                    </div>
+                  </>
+                )}
                 <div className="log-detail-item">
                   <span className="log-detail-label">Leftover</span>
                   <strong className="log-detail-val tabular-nums">

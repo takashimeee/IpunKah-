@@ -1,12 +1,15 @@
 import ipunkaLogo from '../assets/IpunkaLogo.png';
+import type { ThemeSettings } from '../lib/theme.ts';
 import { IponIcon, LogIcon, TargetIcon } from './Icons.tsx';
+import { ThemePickerPopover } from './ThemePickerPopover.tsx';
 
 export type NavTab = 'ipon' | 'goal' | 'log';
 
 type TopNavProps = {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
-  todayIso: string;
+  theme: ThemeSettings;
+  onChangeTheme: (next: ThemeSettings) => void;
 };
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: React.ReactNode }[] = [
@@ -18,7 +21,8 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: React.ReactNode }[] = [
 export function TopNav({
   activeTab,
   onSelectTab,
-  todayIso,
+  theme,
+  onChangeTheme,
 }: TopNavProps) {
   return (
     <>
@@ -56,10 +60,7 @@ export function TopNav({
         </nav>
 
         <div className="topbar-meta">
-          <span className="date-chip tabular-nums" title="Local date">
-            <span className="date-chip-dot" aria-hidden="true" />
-            <span>{todayIso}</span>
-          </span>
+          <ThemePickerPopover theme={theme} onChangeTheme={onChangeTheme} />
         </div>
       </header>
 

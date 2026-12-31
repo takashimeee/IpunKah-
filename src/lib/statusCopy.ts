@@ -6,8 +6,13 @@ export type BannerTone = 'good' | 'warn' | 'danger' | 'neutral';
 export function getStatusCopy(
   calc: CalcResult,
   goal: Goal | null,
+  usualHulog?: number,
 ): { tone: BannerTone; pill: string; title: string; detail: string } {
   const safeHulog = Math.max(0, calc.dailySavings);
+  const needsStretch =
+    calc.required !== null &&
+    usualHulog !== undefined &&
+    calc.required > usualHulog;
 
   switch (calc.status) {
     case 'needs_exceed':
@@ -16,7 +21,7 @@ export function getStatusCopy(
         pill: 'Over budget',
         title: 'Expenses exceed daily money',
         detail:
-          'Commute, food, and other needs add up to more than your daily money. Lower one or raise daily money to save.',
+          'Your expenses add up to more than your daily money. Lower one or raise daily money to save.',
       };
     case 'no_goal':
       return {
@@ -45,26 +50,37 @@ export function getStatusCopy(
         pill: '₱0 hulog',
         title: 'No savings at this setting',
         detail:
-          'Lower your guilt-free percentage or daily expenses to free up money for your ipon.',
+          'Lower your guilt-free treat or daily expenses to free up money for your ipon.',
       };
     case 'impossible':
       return {
-        tone: 'danger',
-        pill: 'Too tight',
-        title: 'Not possible by that target date',
-        detail:
+        tone: 'warn',
+        pill: 'Steep pace',
+        title: 'Medyo mahirap ito',
+        detail: `Medyo mahirap ito: you'll need ${formatCentavos(calc.required ?? 0)} a day.${
           calc.earliestDate !== null
-            ? `You need ${formatCentavos(calc.required ?? 0)}/day, more than your ${formatCentavos(calc.available)} leftover. Earliest date: ${calc.earliestDate}.`
-            : 'With ₱0.00 leftover per day, no completion date can be estimated yet.',
+            ? ` At your current leftover (${formatCentavos(calc.available)}/day), earliest date is ${calc.earliestDate}.`
+            : ''
+        }`,
       };
     case 'reduce_spending':
       return {
         tone: 'warn',
         pill: 'Adjust split',
-        title: 'Lower guilt-free to hit your date',
-        detail: `Save ${formatCentavos(calc.required ?? 0)}/day and slide guilt-free to ${calc.maxGuiltFreePct ?? 0}% or less.`,
+        title: needsStretch ? 'Medyo mahirap ito' : 'Lower guilt-free to hit your date',
+        detail: needsStretch
+          ? `Medyo mahirap ito: you'll need ${formatCentavos(calc.required ?? 0)} a day. Slide guilt-free to ${calc.maxGuiltFreePct ?? 0}% or less to keep up.`
+          : `Save ${formatCentavos(calc.required ?? 0)}/day and slide guilt-free to ${calc.maxGuiltFreePct ?? 0}% or less.`,
       };
     case 'on_track':
+      if (needsStretch && calc.required !== null) {
+        return {
+          tone: 'warn',
+          pill: 'Stretch pace',
+          title: 'Medyo mahirap ito',
+          detail: `Medyo mahirap ito: you'll need ${formatCentavos(calc.required)} a day to reach your goal by ${goal?.targetDate}.`,
+        };
+      }
       if (goal !== null && goal.target <= 0) {
         return {
           tone: 'good',
