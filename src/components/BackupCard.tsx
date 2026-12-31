@@ -13,7 +13,6 @@ type BackupCardProps = {
   data: AppData;
   todayIso: string;
   isPersistent: boolean | null;
-  lastSaveOk: boolean;
   onImportData: (data: AppData) => void;
 };
 
@@ -21,7 +20,6 @@ export function BackupCard({
   data,
   todayIso,
   isPersistent,
-  lastSaveOk,
   onImportData,
 }: BackupCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -120,9 +118,6 @@ export function BackupCard({
             Only Word backups exported by Ipunka! can be restored.
           </p>
         </div>
-        <span className={`status-pill ${lastSaveOk ? 'is-good' : 'is-danger'}`}>
-          {lastSaveOk ? 'Auto-saved' : 'Save issue'}
-        </span>
       </div>
 
       <p className="backup-meta">

@@ -189,7 +189,7 @@ export function GoalSection({
 
                   {isStretchPace && needPerDay !== null ? (
                     <p className="goal-stretch-note tabular-nums">
-                      Medyo mahirap ito: you&apos;ll need {formatCentavos(needPerDay)} a day.
+                      This hard and: you&apos;ll need {formatCentavos(needPerDay)} a day.
                     </p>
                   ) : needPerDay !== null ? (
                     <span className="field-hint tabular-nums">

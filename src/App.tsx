@@ -790,7 +790,6 @@ export default function App() {
                 data={data}
                 todayIso={todayIso}
                 isPersistent={isPersistent}
-                lastSaveOk={lastSaveOk}
                 onImportData={handleImportData}
               />
             </div>
